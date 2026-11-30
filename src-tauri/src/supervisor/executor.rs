@@ -162,7 +162,7 @@ fn scan_bound_device(
         "AI 监督器",
         "USB 设备探测",
         board_id.to_owned(),
-        crate::workbench::flasher::flasher_resource_key(&device.flasher_kind, &device.usb_binding),
+        crate::station::resource(app, &device.usb_binding),
     )?;
     let flasher_lock = state.flasher_target_lock(&device.flasher_kind, &device.usb_binding)?;
     let _flasher_guard = flasher_lock

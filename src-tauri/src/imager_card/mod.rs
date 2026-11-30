@@ -16,8 +16,10 @@ use xz2::read::XzDecoder;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Card {
-    key: String,
-    name: String,
+    pub(crate) key: String,
+    #[serde(default)]
+    pub(crate) location: String,
+    pub(crate) name: String,
     bytes: u64,
     sector: u64,
     identity: String,
@@ -163,11 +165,37 @@ pub async fn imager_card_image(path: String) -> Result<Image, String> {
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub async fn imager_card_write(app: AppHandle, card: Card, image: Image) -> Result<(), String> {
+pub async fn imager_card_write(app: AppHandle, card: Card, image: Image, model: Option<String>) -> Result<(), String> {
+    let binding = crate::station::single::SuccessfulBinding::card(&card, &image.path, model);
+    write_card(app.clone(), card, image, false).await?;
+    if let Some(port) = binding {
+        port.remember(&app);
+    }
+    Ok(())
+}
+pub(crate) async fn write_authorized(
+    app: AppHandle,
+    card: Card,
+    image: Image,
+) -> Result<(), String> {
+    write_card(app, card, image, true).await
+}
+async fn write_card(app: AppHandle, card: Card, image: Image, managed: bool) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = app
-            .state::<crate::hardware_safety::HardwareSafetyState>()
-            .try_begin("Imager", "TF / SD 写卡", card.key.clone())?;
+        let safety = app.state::<crate::hardware_safety::HardwareSafetyState>();
+        let _guard = if card.location.is_empty() {
+            safety.try_begin("Imager", "TF / SD 写卡", card.key.clone())?
+        } else {
+            safety.try_begin_scoped(
+                "Imager",
+                "TF / SD 写卡",
+                card.key.clone(),
+                format!("usb:location:{}", card.location),
+            )?
+        };
+        if !managed {
+            crate::station::check_manual(&app, &format!("location:{}", card.location))?;
+        }
         fits(&card, &image)?;
         if !host::list()?.contains(&card) {
             return Err("读卡器或卡片已更换，请重新选择".into());
@@ -176,6 +204,9 @@ pub async fn imager_card_write(app: AppHandle, card: Card, image: Image) -> Resu
     })
     .await
     .map_err(|e| e.to_string())?
+}
+pub(crate) fn station_cards() -> Result<Vec<Card>, String> {
+    host::list()
 }
 pub use worker::entry;
 
@@ -229,6 +260,7 @@ mod tests {
             sha256: format!("{:x}", Sha256::digest(data)),
         };
         let small = Card {
+            location: String::new(),
             key: "test".into(),
             name: "test".into(),
             identity: "test".into(),

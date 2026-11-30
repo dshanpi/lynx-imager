@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { handleDialogKey } from '../CoreUI/dialogKeys';
 import { useTranslation } from 'react-i18next';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { AppSettings, loadSettings, saveSettings } from './settingsStore';
 // 烧录设置区块已隐藏（legacy Allwinner 烧录相关），以下导入暂未使用；恢复时取消注释
 // import { POST_FLASH_ACTION_OPTIONS, type PostFlashAction, type FlashMode } from '../Domain/flash';
@@ -21,6 +21,7 @@ import type {
   DiagnosticReportingStatus,
 } from '../Platform/IPC/Commands';
 import { LynxIcon } from '../CoreUI';
+import { CopyFeedbackButton } from '../CoreUI/CopyFeedbackButton';
 import {
   checkForUpdate,
   installIdleUpdate,
@@ -32,6 +33,30 @@ import {
 } from '../Services/AutoUpdater';
 import './Settings.css';
 
+const categories = [
+  {
+    id: 'general',
+    icon: 'settings',
+    title: 'settings.studio.general',
+  },
+  {
+    id: 'device',
+    icon: 'plug',
+    title: 'settings.deviceSettings',
+  },
+  {
+    id: 'cloud',
+    icon: 'cloud',
+    title: 'settings.cloudSync.title',
+  },
+  {
+    id: 'diagnostics',
+    icon: 'list',
+    title: 'settings.diagnostics.title',
+  },
+  { id: 'about', icon: 'info', title: 'settings.studio.about' },
+] as const;
+
 const isWindows = navigator.userAgent?.toLowerCase().includes('windows');
 
 const THEME_MODE_OPTIONS: { value: ThemeMode; labelKey: string }[] = [
@@ -41,6 +66,7 @@ const THEME_MODE_OPTIONS: { value: ThemeMode; labelKey: string }[] = [
 ];
 
 interface SettingsProps {
+  renderHeader: (settings: { onClose: () => void; saving: boolean }) => React.ReactNode;
   visible: boolean;
   authenticated: boolean;
   onAuthExpired: () => void;
@@ -57,6 +83,7 @@ interface OriginalUIState {
 }
 
 export const Settings: React.FC<SettingsProps> = ({
+  renderHeader,
   visible,
   authenticated,
   onAuthExpired,
@@ -64,10 +91,12 @@ export const Settings: React.FC<SettingsProps> = ({
   onSettingsChange,
 }) => {
   const { t, i18n } = useTranslation();
+  const reducedMotion = useReducedMotion();
   const { setThemeMode, setThemeId, availableThemes, currentThemeId, effectiveVariant } =
     useTheme();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [originalUIState, setOriginalUIState] = useState<OriginalUIState | null>(null);
+  const [section, setSection] = useState<(typeof categories)[number]['id']>('general');
   const [saving, setSaving] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<{
@@ -474,13 +503,23 @@ export const Settings: React.FC<SettingsProps> = ({
     exit: { opacity: 0 },
   };
 
-  const panelVariants = {
-    initial: { opacity: 0, scale: 0.95, y: 10 },
-    animate: { opacity: 1, scale: 1, y: 0 },
-    exit: { opacity: 0, scale: 0.95, y: 10 },
+  const current = categories.find((category) => category.id === section)!;
+  const summary = {
+    general: [
+      t(
+        THEME_MODE_OPTIONS.find((o) => o.value === settings.themeMode)?.labelKey ?? 'themes.system'
+      ),
+      supportedLanguages.find((l) => l.code === settings.language)?.nativeName,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    device: String(settings.usbBackend || 'auto').toUpperCase(),
+    cloud: t('settings.studio.cloudHint'),
+    diagnostics: t('settings.studio.diagnosticsHint'),
+    about: 'v' + appVersion,
   };
 
-  const transition = { duration: 0.15 };
+  const transition = { duration: reducedMotion ? 0 : 0.15 };
 
   return (
     <>
@@ -488,7 +527,7 @@ export const Settings: React.FC<SettingsProps> = ({
         {visible && (
           <motion.div
             data-testid="settings-overlay"
-            className="settings-overlay"
+            className="settings-overlay studio-settings"
             onClick={handleClose}
             variants={overlayVariants}
             initial="initial"
@@ -505,86 +544,129 @@ export const Settings: React.FC<SettingsProps> = ({
               inert={themeViewerVisible || undefined}
               onKeyDown={(event) => handleDialogKey(event, handleClose)}
               onClick={(e) => e.stopPropagation()}
-              variants={panelVariants}
+              variants={overlayVariants}
               transition={transition}
             >
-              <div className="settings-header">
-                <h2 id="imager-settings-title">{t('settings.title')}</h2>
-                <motion.button
+              {renderHeader({ onClose: handleClose, saving })}
+              <aside className="studio-rail settings-rail">
+                <button
+                  type="button"
                   data-testid="settings-close"
                   disabled={saving}
                   autoFocus
-                  className="settings-close"
+                  className="studio-page-back"
                   onClick={handleClose}
                   aria-label={t('settings.close')}
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  transition={{ duration: 0.1 }}
                 >
-                  <LynxIcon name="dismiss" size={16} />
-                </motion.button>
-              </div>
-
-              <div className="settings-content" inert={saving || undefined} aria-busy={saving}>
-                <div className="settings-section">
-                  <h3>{t('settings.uiSettings')}</h3>
-                  <label className="settings-item">
-                    <span className="settings-label">{t('settings.language')}</span>
-                    <select
-                      data-testid="settings-language"
-                      value={settings.language}
-                      onChange={(e) => handleLanguageChange(e.target.value)}
-                    >
-                      {supportedLanguages.map((lang) => (
-                        <option key={lang.code} value={lang.code}>
-                          {lang.nativeName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="settings-item">
-                    <span className="settings-label">{t('settings.themeMode')}</span>
-                    <select
-                      data-testid="settings-theme-mode"
-                      value={settings.themeMode}
-                      onChange={(e) => handleThemeModeChange(e.target.value as ThemeMode)}
-                    >
-                      {THEME_MODE_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {t(option.labelKey)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="settings-item">
-                    <span className="settings-label">{t('settings.themeStyle')}</span>
-                    <select
-                      data-testid="settings-theme-style"
-                      value={validThemeId}
-                      onChange={(e) => handleThemeIdChange(e.target.value)}
-                    >
-                      {filteredThemes.map((theme) => (
-                        <option key={theme.id} value={theme.id}>
-                          {theme.name} - {theme.variantName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="settings-item">
-                    <span className="settings-label">
-                      {t('settings.themeViewer', '主题调色板查看器')}
-                    </span>
+                  <LynxIcon name="arrow-left" size={16} />
+                  {t('settings.studio.back')}
+                </button>
+                <h2 id="imager-settings-title">{t('settings.title')}</h2>
+                <nav aria-label={t('settings.title')}>
+                  {categories.map((item) => (
                     <button
-                      ref={paletteButton}
-                      className="settings-btn settings-btn-secondary"
-                      onClick={() => setThemeViewerVisible(true)}
+                      key={item.id}
+                      data-testid={'settings-category-' + item.id}
+                      aria-current={item.id === section ? 'page' : undefined}
+                      disabled={saving}
+                      onClick={() => setSection(item.id)}
                     >
-                      {t('settings.themeViewer', '主题调色板查看器')}
+                      <LynxIcon className="category-symbol" name={item.icon} size={20} />
+                      <span className="rail-pair">
+                        <strong>{t(item.title)}</strong>
+                        <small>{summary[item.id]}</small>
+                      </span>
                     </button>
-                  </div>
-                </div>
+                  ))}
+                </nav>
+              </aside>
+              <section className="studio-settings-body">
+                <div
+                  className="settings-content"
+                  key={section}
+                  inert={saving || undefined}
+                  aria-busy={saving}
+                >
+                  <header className={'settings-chapter cat-' + section}>
+                    <div>
+                      <h2>{section === 'about' ? 'LYNX Imager' : t(current.title)}</h2>
+                      <p>
+                        {section === 'about'
+                          ? 'v' + appVersion
+                          : t('settings.studio.' + section + 'Hint')}
+                      </p>
+                    </div>
+                    <LynxIcon name={current.icon} size={40} />
+                  </header>
+                  <div className="settings-section" hidden={section !== 'general'}>
+                    <h3>{t('settings.uiSettings')}</h3>
+                    <fieldset className="theme-chooser" data-testid="settings-theme-mode">
+                      <legend>{t('settings.themeMode')}</legend>
+                      {THEME_MODE_OPTIONS.map((option) => (
+                        <label className="theme-option" key={option.value}>
+                          <input
+                            type="radio"
+                            name="imager-theme"
+                            value={option.value}
+                            checked={settings.themeMode === option.value}
+                            onChange={() => handleThemeModeChange(option.value)}
+                          />
+                          <span className={'theme-art theme-' + option.value} aria-hidden="true">
+                            <span className="mini-window">
+                              <i />
+                              <b />
+                              <b />
+                              <b />
+                            </span>
+                          </span>
+                          <strong>{t(option.labelKey)}</strong>
+                        </label>
+                      ))}
+                    </fieldset>
+                    <label className="settings-item">
+                      <span className="settings-label">{t('settings.language')}</span>
+                      <select
+                        data-testid="settings-language"
+                        value={settings.language}
+                        onChange={(e) => handleLanguageChange(e.target.value)}
+                      >
+                        {supportedLanguages.map((lang) => (
+                          <option key={lang.code} value={lang.code}>
+                            {lang.nativeName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
 
-                {/* 烧录设置（legacy Allwinner 烧录相关）已隐藏，需要恢复时去掉此 JSX 注释即可
+                    <label className="settings-item">
+                      <span className="settings-label">{t('settings.themeStyle')}</span>
+                      <select
+                        data-testid="settings-theme-style"
+                        value={validThemeId}
+                        onChange={(e) => handleThemeIdChange(e.target.value)}
+                      >
+                        {filteredThemes.map((theme) => (
+                          <option key={theme.id} value={theme.id}>
+                            {theme.name} - {theme.variantName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="settings-item">
+                      <span className="settings-label">
+                        {t('settings.themeViewer', '主题调色板查看器')}
+                      </span>
+                      <button
+                        ref={paletteButton}
+                        className="settings-btn settings-btn-secondary"
+                        onClick={() => setThemeViewerVisible(true)}
+                      >
+                        {t('settings.themeViewer', '主题调色板查看器')}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 烧录设置（legacy Allwinner 烧录相关）已隐藏，需要恢复时去掉此 JSX 注释即可
                 <div className="settings-section">
                   <h3>{t('settings.flashSettings')}</h3>
                   <label className="settings-item">
@@ -636,368 +718,380 @@ export const Settings: React.FC<SettingsProps> = ({
                 </div>
                 */}
 
-                <div className="settings-section">
-                  <h3>{t('settings.deviceSettings')}</h3>
-                  <label className="settings-item">
-                    <span className="settings-label">{t('settings.autoScanDevices')}</span>
-                    <input
-                      type="checkbox"
-                      checked={settings.autoScanDevices}
-                      onChange={(e) => handleChange('autoScanDevices', e.target.checked)}
-                    />
-                  </label>
-                  <label className="settings-item">
-                    <span className="settings-label">{t('settings.usbBackend')}</span>
-                    <select
-                      aria-label={t('settings.usbBackend')}
-                      value={settings.usbBackend}
-                      onChange={(e) => handleChange('usbBackend', e.target.value as UsbBackend)}
-                    >
-                      {isWindows && <option value="winusb">{t('usbBackend.winusb')}</option>}
-                      <option value="libusb">{t('usbBackend.libusb')}</option>
-                    </select>
-                  </label>
-                </div>
+                  <div className="settings-section" hidden={section !== 'device'}>
+                    <h3>{t('settings.deviceSettings')}</h3>
+                    <label className="settings-item">
+                      <span className="settings-label">{t('settings.autoScanDevices')}</span>
+                      <input
+                        type="checkbox"
+                        checked={settings.autoScanDevices}
+                        onChange={(e) => handleChange('autoScanDevices', e.target.checked)}
+                      />
+                    </label>
+                    <label className="settings-item">
+                      <span className="settings-label">{t('settings.usbBackend')}</span>
+                      <select
+                        aria-label={t('settings.usbBackend')}
+                        value={settings.usbBackend}
+                        onChange={(e) => handleChange('usbBackend', e.target.value as UsbBackend)}
+                      >
+                        {isWindows && <option value="winusb">{t('usbBackend.winusb')}</option>}
+                        <option value="libusb">{t('usbBackend.libusb')}</option>
+                      </select>
+                    </label>
+                  </div>
 
-                <div className="settings-section">
-                  <h3>{t('settings.cloudSync.title')}</h3>
-                  <label className="settings-item">
-                    <span className="settings-label settings-cloud-sync-label">
-                      {t('settings.cloudSync.enabled')}
-                      <small>{t('settings.cloudSync.hint')}</small>
-                    </span>
-                    <input
-                      data-testid="settings-cloud-sync"
-                      type="checkbox"
-                      checked={cloudSync?.enabled || false}
-                      disabled={!cloudSync}
-                      onChange={(event) =>
-                        setCloudSync((current) =>
-                          current ? { ...current, enabled: event.target.checked } : current
-                        )
-                      }
-                    />
-                  </label>
-                  {cloudSync && (
-                    <div className="settings-item settings-about-item">
+                  <div className="settings-section" hidden={section !== 'cloud'}>
+                    <h3>{t('settings.cloudSync.title')}</h3>
+                    <label className="settings-item">
+                      <span className="settings-label settings-cloud-sync-label">
+                        {t('settings.cloudSync.enabled')}
+                        <small>{t('settings.cloudSync.hint')}</small>
+                      </span>
+                      <input
+                        data-testid="settings-cloud-sync"
+                        type="checkbox"
+                        checked={cloudSync?.enabled || false}
+                        disabled={!cloudSync}
+                        onChange={(event) =>
+                          setCloudSync((current) =>
+                            current ? { ...current, enabled: event.target.checked } : current
+                          )
+                        }
+                      />
+                    </label>
+                    {cloudSync && (
+                      <div className="settings-item settings-about-item">
+                        <span className="settings-label">
+                          {t('settings.cloudSync.status')}: {cloudSyncStateText(cloudSync)}
+                        </span>
+                        <button
+                          className="settings-btn settings-btn-secondary"
+                          disabled={
+                            !cloudSync.enabled ||
+                            cloudSync.enabled !== savedCloudSyncEnabled ||
+                            syncingCloud
+                          }
+                          onClick={handleCloudSyncNow}
+                        >
+                          {syncingCloud
+                            ? t('settings.cloudSync.syncing')
+                            : t('settings.cloudSync.syncNow')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="settings-section" hidden={section !== 'diagnostics'}>
+                    <h3>{t('settings.diagnostics.title')}</h3>
+                    <label className="settings-item">
+                      <span className="settings-label settings-cloud-sync-label">
+                        {t('settings.diagnostics.enabled')}
+                        <small>{t('settings.diagnostics.hint')}</small>
+                      </span>
+                      <input
+                        data-testid="settings-diagnostic-reporting"
+                        type="checkbox"
+                        checked={Boolean(diagnostics?.enabled && authenticated)}
+                        disabled={!diagnostics || !authenticated}
+                        onChange={(event) =>
+                          setDiagnostics((current) =>
+                            current ? { ...current, enabled: event.target.checked } : current
+                          )
+                        }
+                      />
+                    </label>
+                    {!authenticated && (
+                      <div
+                        data-testid="settings-diagnostic-auth-hint"
+                        className="settings-diagnostic-auth-hint"
+                      >
+                        {t('settings.diagnostics.loginRequired')}
+                      </div>
+                    )}
+                    {diagnostics && (
+                      <>
+                        <div className="settings-item settings-about-item settings-diagnostic-status">
+                          <span className="settings-label">
+                            {t('settings.diagnostics.status')}: {diagnosticStateText(diagnostics)}
+                            <small>
+                              {t('settings.diagnostics.pending', {
+                                count: diagnostics.pendingCount,
+                              })}
+                            </small>
+                          </span>
+                          <div className="settings-inline-actions">
+                            <button
+                              className="settings-btn settings-btn-secondary"
+                              disabled={!authenticated || refreshingResolutions}
+                              onClick={handleRefreshResolutions}
+                            >
+                              {refreshingResolutions ? '检查中…' : '检查解决方案'}
+                            </button>
+                            <button
+                              className="settings-btn settings-btn-secondary"
+                              disabled={
+                                !diagnostics.enabled ||
+                                !authenticated ||
+                                diagnostics.enabled !== savedDiagnosticsEnabled ||
+                                diagnostics.pendingCount === 0 ||
+                                syncingDiagnostics
+                              }
+                              onClick={handleDiagnosticsSyncNow}
+                            >
+                              {syncingDiagnostics
+                                ? t('settings.diagnostics.syncing')
+                                : t('settings.diagnostics.syncNow')}
+                            </button>
+                            <button
+                              className="settings-btn settings-btn-secondary"
+                              disabled={diagnostics.pendingCount === 0 || clearingDiagnostics}
+                              onClick={handleDiagnosticsClear}
+                            >
+                              {t('settings.diagnostics.clear')}
+                            </button>
+                          </div>
+                        </div>
+                        {diagnosticActionMessage && (
+                          <div className="settings-diagnostic-action-message">
+                            {diagnosticActionMessage}
+                          </div>
+                        )}
+                        {diagnosticIncidents.length > 0 && (
+                          <details className="settings-diagnostic-preview" open>
+                            <summary>问题中心（{diagnosticIncidents.length}）</summary>
+                            {diagnosticIncidents.slice(0, 20).map((incident) => (
+                              <div
+                                className="settings-diagnostic-report"
+                                key={incident.fingerprint}
+                              >
+                                <div className="settings-diagnostic-report-title">
+                                  <span>{incident.errorCode}</span>
+                                  <span
+                                    className={`diagnostic-upload-state ${incident.uploadState}`}
+                                  >
+                                    {incident.uploadState === 'uploaded' ? '已上报' : '待上报'}
+                                  </span>
+                                </div>
+                                <small>
+                                  {incident.component} · {incident.failureClass} · ×
+                                  {incident.occurrenceCount}
+                                </small>
+                                <small>
+                                  建议：{incident.resolutionKey}
+                                  {incident.retryable ? ' · 可由用户重试' : ' · 不自动重试'}
+                                </small>
+                                {incident.recommendedSkill && (
+                                  <small>Skill：{incident.recommendedSkill}</small>
+                                )}
+                                {incident.publicWorkaround && (
+                                  <small className="diagnostic-public-workaround">
+                                    官网方案：{incident.publicWorkaround}
+                                  </small>
+                                )}
+                                {(incident.targetVersion || incident.releasedVersion) && (
+                                  <small>
+                                    目标版本：{incident.targetVersion || '—'} · 已发布：
+                                    {incident.releasedVersion || '—'}
+                                  </small>
+                                )}
+                                <div className="settings-inline-actions diagnostic-item-actions">
+                                  <CopyFeedbackButton
+                                    className="settings-btn settings-btn-secondary"
+                                    label="交给 AI 处理"
+                                    onCopy={() => handleIncidentAiHandoff(incident)}
+                                    onError={(error) =>
+                                      setDiagnosticActionMessage(formatErrorMessage(error))
+                                    }
+                                  />
+                                  <button
+                                    className="settings-btn settings-btn-secondary"
+                                    onClick={() => handleDismissIncident(incident.fingerprint)}
+                                  >
+                                    忽略
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </details>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  <div className="settings-section" hidden={section !== 'about'}>
+                    <h3>{t('settings.update.title')}</h3>
+                    <div className="settings-item settings-update-item">
                       <span className="settings-label">
-                        {t('settings.cloudSync.status')}: {cloudSyncStateText(cloudSync)}
+                        {t('settings.currentVersion')}: v{appVersion}
                       </span>
                       <button
                         className="settings-btn settings-btn-secondary"
-                        disabled={
-                          !cloudSync.enabled ||
-                          cloudSync.enabled !== savedCloudSyncEnabled ||
-                          syncingCloud
-                        }
-                        onClick={handleCloudSyncNow}
+                        onClick={handleCheckUpdate}
+                        disabled={checkingUpdate}
                       >
-                        {syncingCloud
-                          ? t('settings.cloudSync.syncing')
-                          : t('settings.cloudSync.syncNow')}
+                        {checkingUpdate
+                          ? t('settings.update.checking')
+                          : t('settings.update.check')}
                       </button>
                     </div>
-                  )}
-                </div>
-
-                <div className="settings-section">
-                  <h3>{t('settings.diagnostics.title')}</h3>
-                  <label className="settings-item">
-                    <span className="settings-label settings-cloud-sync-label">
-                      {t('settings.diagnostics.enabled')}
-                      <small>{t('settings.diagnostics.hint')}</small>
-                    </span>
-                    <input
-                      data-testid="settings-diagnostic-reporting"
-                      type="checkbox"
-                      checked={Boolean(diagnostics?.enabled && authenticated)}
-                      disabled={!diagnostics || !authenticated}
-                      onChange={(event) =>
-                        setDiagnostics((current) =>
-                          current ? { ...current, enabled: event.target.checked } : current
-                        )
-                      }
-                    />
-                  </label>
-                  {!authenticated && (
-                    <div
-                      data-testid="settings-diagnostic-auth-hint"
-                      className="settings-diagnostic-auth-hint"
-                    >
-                      {t('settings.diagnostics.loginRequired')}
-                    </div>
-                  )}
-                  {diagnostics && (
-                    <>
-                      <div className="settings-item settings-about-item settings-diagnostic-status">
-                        <span className="settings-label">
-                          {t('settings.diagnostics.status')}: {diagnosticStateText(diagnostics)}
-                          <small>
-                            {t('settings.diagnostics.pending', {
-                              count: diagnostics.pendingCount,
-                            })}
-                          </small>
-                        </span>
-                        <div className="settings-inline-actions">
-                          <button
-                            className="settings-btn settings-btn-secondary"
-                            disabled={!authenticated || refreshingResolutions}
-                            onClick={handleRefreshResolutions}
-                          >
-                            {refreshingResolutions ? '检查中…' : '检查解决方案'}
-                          </button>
-                          <button
-                            className="settings-btn settings-btn-secondary"
-                            disabled={
-                              !diagnostics.enabled ||
-                              !authenticated ||
-                              diagnostics.enabled !== savedDiagnosticsEnabled ||
-                              diagnostics.pendingCount === 0 ||
-                              syncingDiagnostics
-                            }
-                            onClick={handleDiagnosticsSyncNow}
-                          >
-                            {syncingDiagnostics
-                              ? t('settings.diagnostics.syncing')
-                              : t('settings.diagnostics.syncNow')}
-                          </button>
-                          <button
-                            className="settings-btn settings-btn-secondary"
-                            disabled={diagnostics.pendingCount === 0 || clearingDiagnostics}
-                            onClick={handleDiagnosticsClear}
-                          >
-                            {t('settings.diagnostics.clear')}
-                          </button>
-                        </div>
-                      </div>
-                      {diagnosticActionMessage && (
-                        <div className="settings-diagnostic-action-message">
-                          {diagnosticActionMessage}
-                        </div>
-                      )}
-                      {diagnosticIncidents.length > 0 && (
-                        <details className="settings-diagnostic-preview" open>
-                          <summary>问题中心（{diagnosticIncidents.length}）</summary>
-                          {diagnosticIncidents.slice(0, 20).map((incident) => (
-                            <div className="settings-diagnostic-report" key={incident.fingerprint}>
-                              <div className="settings-diagnostic-report-title">
-                                <span>{incident.errorCode}</span>
-                                <span className={`diagnostic-upload-state ${incident.uploadState}`}>
-                                  {incident.uploadState === 'uploaded' ? '已上报' : '待上报'}
-                                </span>
-                              </div>
-                              <small>
-                                {incident.component} · {incident.failureClass} · ×
-                                {incident.occurrenceCount}
-                              </small>
-                              <small>
-                                建议：{incident.resolutionKey}
-                                {incident.retryable ? ' · 可由用户重试' : ' · 不自动重试'}
-                              </small>
-                              {incident.recommendedSkill && (
-                                <small>Skill：{incident.recommendedSkill}</small>
-                              )}
-                              {incident.publicWorkaround && (
-                                <small className="diagnostic-public-workaround">
-                                  官网方案：{incident.publicWorkaround}
-                                </small>
-                              )}
-                              {(incident.targetVersion || incident.releasedVersion) && (
-                                <small>
-                                  目标版本：{incident.targetVersion || '—'} · 已发布：
-                                  {incident.releasedVersion || '—'}
-                                </small>
-                              )}
-                              <div className="settings-inline-actions diagnostic-item-actions">
-                                <button
-                                  className="settings-btn settings-btn-secondary"
-                                  onClick={() => handleIncidentAiHandoff(incident)}
-                                >
-                                  交给 AI 处理
-                                </button>
-                                <button
-                                  className="settings-btn settings-btn-secondary"
-                                  onClick={() => handleDismissIncident(incident.fingerprint)}
-                                >
-                                  忽略
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </details>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                <div className="settings-section">
-                  <h3>{t('settings.update.title')}</h3>
-                  <div className="settings-item settings-update-item">
-                    <span className="settings-label">
-                      {t('settings.currentVersion')}: v{appVersion}
-                    </span>
-                    <button
-                      className="settings-btn settings-btn-secondary"
-                      onClick={handleCheckUpdate}
-                      disabled={checkingUpdate}
-                    >
-                      {checkingUpdate ? t('settings.update.checking') : t('settings.update.check')}
-                    </button>
-                  </div>
-                  {updateInfo && (
-                    <div className="settings-update-info">
-                      {updateInfo.error ? (
-                        <div className="settings-update-error">
-                          <strong>更新检查失败</strong>
-                          <span>{updateInfo.error}</span>
-                        </div>
-                      ) : updateInfo.available ? (
-                        <>
-                          <div className="settings-update-available">
-                            <span>
-                              {t('settings.update.available', { version: updateInfo.version })}
-                            </span>
-                            <small>
-                              {t(
-                                updateInfo.strategy === 'delta'
-                                  ? 'settings.update.strategyDelta'
-                                  : 'settings.update.strategyFull'
-                              )}
-                            </small>
+                    {updateInfo && (
+                      <div className="settings-update-info">
+                        {updateInfo.error ? (
+                          <div className="settings-update-error">
+                            <strong>更新检查失败</strong>
+                            <span>{updateInfo.error}</span>
                           </div>
-                          <div className="settings-update-notes">
-                            <strong>{t('settings.update.notes')}</strong>
-                            <pre>{updateInfo.notes || t('settings.update.noNotes')}</pre>
-                          </div>
-                          {updateInfo.skipped && (
-                            <div className="settings-update-latest">
-                              <span>{t('settings.update.skipped')}</span>
-                            </div>
-                          )}
-                          {updateInfo.downloading && (
-                            <div className="settings-update-progress">
-                              <div className="settings-progress-bar">
-                                <div
-                                  className="settings-progress-fill"
-                                  style={{ width: `${updateInfo.progress || 0}%` }}
-                                />
-                              </div>
-                              <div className="settings-progress-text">
-                                <span>{updateInfo.progress}%</span>
-                                {updateInfo.contentLength && updateInfo.contentLength > 0 && (
-                                  <span>
-                                    {formatSize(updateInfo.downloaded || 0)} /{' '}
-                                    {formatSize(updateInfo.contentLength)}
-                                  </span>
+                        ) : updateInfo.available ? (
+                          <>
+                            <div className="settings-update-available">
+                              <span>
+                                {t('settings.update.available', { version: updateInfo.version })}
+                              </span>
+                              <small>
+                                {t(
+                                  updateInfo.strategy === 'delta'
+                                    ? 'settings.update.strategyDelta'
+                                    : 'settings.update.strategyFull'
                                 )}
-                              </div>
+                              </small>
                             </div>
-                          )}
-                          <div className="settings-update-actions">
-                            <button
-                              className="settings-btn settings-btn-primary settings-update-btn"
-                              onClick={handleDownloadUpdate}
-                              disabled={updateInfo.downloading}
-                            >
-                              {updateInfo.downloading
-                                ? t('settings.update.downloading')
-                                : t('settings.update.download')}
-                            </button>
-                            <button
-                              className="settings-btn settings-btn-secondary settings-update-btn"
-                              onClick={handleSkipUpdate}
-                              disabled={updateInfo.downloading || updateInfo.skipped}
-                            >
-                              {t('settings.update.skip')}
-                            </button>
+                            <div className="settings-update-notes">
+                              <strong>{t('settings.update.notes')}</strong>
+                              <pre>{updateInfo.notes || t('settings.update.noNotes')}</pre>
+                            </div>
+                            {updateInfo.skipped && (
+                              <div className="settings-update-latest">
+                                <span>{t('settings.update.skipped')}</span>
+                              </div>
+                            )}
+                            {updateInfo.downloading && (
+                              <div className="settings-update-progress">
+                                <div className="settings-progress-bar">
+                                  <div
+                                    className="settings-progress-fill"
+                                    style={{ width: `${updateInfo.progress || 0}%` }}
+                                  />
+                                </div>
+                                <div className="settings-progress-text">
+                                  <span>{updateInfo.progress}%</span>
+                                  {updateInfo.contentLength && updateInfo.contentLength > 0 && (
+                                    <span>
+                                      {formatSize(updateInfo.downloaded || 0)} /{' '}
+                                      {formatSize(updateInfo.contentLength)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                            <div className="settings-update-actions">
+                              <button
+                                className="settings-btn settings-btn-primary settings-update-btn"
+                                onClick={handleDownloadUpdate}
+                                disabled={updateInfo.downloading}
+                              >
+                                {updateInfo.downloading
+                                  ? t('settings.update.downloading')
+                                  : t('settings.update.download')}
+                              </button>
+                              <button
+                                className="settings-btn settings-btn-secondary settings-update-btn"
+                                onClick={handleSkipUpdate}
+                                disabled={updateInfo.downloading || updateInfo.skipped}
+                              >
+                                {t('settings.update.skip')}
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="settings-update-latest">
+                            <span>{t('settings.update.latest')}</span>
                           </div>
-                        </>
-                      ) : (
-                        <div className="settings-update-latest">
-                          <span>{t('settings.update.latest')}</span>
-                        </div>
-                      )}
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="settings-section" hidden={section !== 'about'}>
+                    <h3>{t('settings.developer.title')}</h3>
+                    <div className="settings-item">
+                      <span className="settings-label">{t('settings.developer.devtools')}</span>
+                      <button
+                        className="settings-btn settings-btn-secondary"
+                        onClick={() => invokeCommand('open_devtools')}
+                      >
+                        {t('settings.developer.openDevtools')}
+                      </button>
                     </div>
-                  )}
-                </div>
+                  </div>
 
-                <div className="settings-section">
-                  <h3>{t('settings.developer.title')}</h3>
-                  <div className="settings-item">
-                    <span className="settings-label">{t('settings.developer.devtools')}</span>
-                    <button
-                      className="settings-btn settings-btn-secondary"
-                      onClick={() => invokeCommand('open_devtools')}
-                    >
-                      {t('settings.developer.openDevtools')}
-                    </button>
+                  <div className="settings-section" hidden={section !== 'about'}>
+                    <h3>{t('settings.about.title')}</h3>
+                    <div className="settings-item settings-about-item">
+                      <span className="settings-label">{t('settings.about.company')}</span>
+                      <span className="settings-about-value">
+                        {t('settings.about.companyName')}
+                      </span>
+                    </div>
+                    <div className="settings-item settings-about-item">
+                      <span className="settings-label">{t('settings.about.website')}</span>
+                      <a
+                        className="settings-about-link"
+                        href="https://www.100ask.net/"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openUrl('https://www.100ask.net/').catch((err) =>
+                            console.error('Failed to open URL:', err)
+                          );
+                        }}
+                      >
+                        https://www.100ask.net/
+                      </a>
+                    </div>
                   </div>
                 </div>
 
-                <div className="settings-section">
-                  <h3>{t('settings.about.title')}</h3>
-                  <div className="settings-item settings-about-item">
-                    <span className="settings-label">{t('settings.about.company')}</span>
-                    <span className="settings-about-value">{t('settings.about.companyName')}</span>
+                {saveError && (
+                  <div
+                    data-testid="settings-save-error"
+                    className="settings-save-message error"
+                    role="alert"
+                  >
+                    {saveError}
                   </div>
-                  <div className="settings-item settings-about-item">
-                    <span className="settings-label">{t('settings.about.website')}</span>
-                    <a
-                      className="settings-about-link"
-                      href="https://www.100ask.net/"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        openUrl('https://www.100ask.net/').catch((err) =>
-                          console.error('Failed to open URL:', err)
-                        );
-                      }}
-                    >
-                      https://www.100ask.net/
-                    </a>
+                )}
+                {saveSuccess && (
+                  <div
+                    data-testid="settings-save-success"
+                    className="settings-save-message success"
+                    role="status"
+                  >
+                    {saveSuccess}
                   </div>
+                )}
+                <div className="settings-footer">
+                  <motion.button
+                    className="settings-btn settings-btn-secondary"
+                    onClick={handleClose}
+                    disabled={saving}
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    transition={{ duration: 0.1 }}
+                  >
+                    {t('settings.cancel')}
+                  </motion.button>
+                  <motion.button
+                    className="settings-btn settings-btn-primary"
+                    onClick={handleSave}
+                    disabled={saving}
+                    whileHover={{ scale: saving ? 1 : 1.02 }}
+                    whileTap={{ scale: saving ? 1 : 0.98 }}
+                    transition={{ duration: 0.1 }}
+                  >
+                    {saving ? t('settings.saving') : t('settings.save')}
+                  </motion.button>
                 </div>
-              </div>
-
-              {saveError && (
-                <div
-                  data-testid="settings-save-error"
-                  className="settings-save-message error"
-                  role="alert"
-                >
-                  {saveError}
-                </div>
-              )}
-              {saveSuccess && (
-                <div
-                  data-testid="settings-save-success"
-                  className="settings-save-message success"
-                  role="status"
-                >
-                  {saveSuccess}
-                </div>
-              )}
-              <div className="settings-footer">
-                <motion.button
-                  className="settings-btn settings-btn-secondary"
-                  onClick={handleClose}
-                  disabled={saving}
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  transition={{ duration: 0.1 }}
-                >
-                  {t('settings.cancel')}
-                </motion.button>
-                <motion.button
-                  className="settings-btn settings-btn-primary"
-                  onClick={handleSave}
-                  disabled={saving}
-                  whileHover={{ scale: saving ? 1 : 1.02 }}
-                  whileTap={{ scale: saving ? 1 : 0.98 }}
-                  transition={{ duration: 0.1 }}
-                >
-                  {saving ? t('settings.saving') : t('settings.save')}
-                </motion.button>
-              </div>
+              </section>
             </motion.div>
           </motion.div>
         )}

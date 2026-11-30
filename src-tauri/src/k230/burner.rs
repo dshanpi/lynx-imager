@@ -44,7 +44,7 @@ impl Burner {
     pub fn burn(
         &self,
         bus: u8,
-        port: u8,
+        port: &str,
         image: &KdImage,
         on_progress: &ProgressFn,
         reboot: bool,
@@ -116,7 +116,7 @@ impl Burner {
     fn burn_uboot_with_recovery(
         &self,
         bus: u8,
-        port: u8,
+        port: &str,
         dev: K230UsbDevice,
         image: &KdImage,
         on_progress: &ProgressFn,
@@ -161,7 +161,7 @@ impl Burner {
     fn wait_uboot(
         &self,
         bus: u8,
-        port: u8,
+        port: &str,
         cancel: &AtomicBool,
     ) -> Result<K230UsbDevice, K230Error> {
         for attempt in 0..5 {

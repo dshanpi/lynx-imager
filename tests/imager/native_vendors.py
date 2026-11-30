@@ -83,14 +83,20 @@ def run(ui, fixtures):
         const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set;
         setter.call(e,arguments[1]);e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));""",sel,val)
 
+    # Device discovery remains available while the file checker is slow or fails.
+    board('rk3576','DshanPI-A1','rockchip')
+    ui.js("window.__imagerSimulation.responses.imager_inspect_vendor_image=new Promise((_,reject)=>{window.failInspection=()=>reject(Error('inspection fixture'))})")
+    pick(f['rk']); ready(); ui.next(); ui.selectUsb(); blocked()
+    ui.js("window.failInspection();delete window.__imagerSimulation.responses.imager_inspect_vendor_image")
+    ui.text('inspection fixture');blocked()
+
     board('rk3588','RK3588-EVB1','rockchip')
     pick(f['rk']);ui.text('RKFW');ready();ui.save('rk-update')
-    route('主线 eMMC 整盘');pick(f['raw']);ui.text('缺少配套 Loader');blocked()
+    route('主线 eMMC 整盘');pick(f['raw']);ui.text('选择或拖入配套 Loader');blocked()
     ui.save('rk-emmc-loader-required')
     ui.pick(str(f['loader']),'选择 Loader')
-    target();ui.text('核对 eMMC 覆盖范围');blocked()
-    ui.click('.vendor-check input');ready();ui.save('rk-emmc-confirm')
-    ui.click('.vendor-check input');blocked()
+    target();ui.text('核对 eMMC 覆盖范围');ready()
+    assert not ui.js("return document.querySelector('.vendor-detail input[type=checkbox]') !== null")
 
     board('nxp-imx','i.MX8MP-EVK','nxp')
     pick(f['uuu']);ui.text('缺失或为空');blocked();ui.save('nxp-uuu-missing')
@@ -139,8 +145,6 @@ def run(ui, fixtures):
         if name=='rk-emmc':
             ui.pick(str(f['loader']),'选择 Loader')
         target()
-        if name=='rk-emmc':
-            ui.click('.vendor-check input')
         if name.startswith('st-'):
             field(sel,'0' if name=='st-dfuse' else '3')
             if name=='st-raw':
@@ -148,11 +152,27 @@ def run(ui, fixtures):
         if name.startswith('k230-'):
             field(sel,'spi_nor' if name=='k230-kdimage' else 'sdcard')
         ready()
+        if name=='rk-emmc':
+            ui.js("localStorage.setItem('lynx-imager.skip-write-reminder.v1','1')")
         ui.next()
         ui.text('确认烧录')
-        ui.wait(lambda:ui.js("return !!document.querySelector('.v2w-drawer[open]')"),'vendor confirmation drawer')
-        assert ui.js("return document.querySelector('.v2w-drawer .v2w-primary').disabled")
-        ui.click('.v2w-drawer input[type=checkbox]')
+        ui.wait(lambda:ui.js("return !!document.querySelector('.v2w-confirm-panel')"),'vendor flash review')
+        assert not ui.js("return document.querySelector('.v2w-confirm-actions .v2w-primary').disabled")
+        ui.click('.v2w-confirm-actions .v2w-primary')
+        ui.text('确认烧录 eMMC？' if name=='rk-emmc' else '核对设备与备份')
+        if name=='rk-emmc':
+            ui.js("localStorage.removeItem('lynx-imager.skip-write-reminder.v1')")
+            choice='.v2w-write-reminder input[type=checkbox]'
+            assert not ui.js("return document.querySelector(arguments[0]).checked",choice)
+            ui.click(choice)
+            ui.click('.v2w-write-reminder footer button','取消')
+            ui.wait(lambda:not ui.js("return !!document.querySelector('.v2w-write-reminder[open]')"),'cancelled erase')
+            assert not start_calls()
+            assert not ui.js("return localStorage.getItem('lynx-imager.skip-emmc-erase-reminder.v1')")
+            ui.click('.v2w-confirm-actions .v2w-primary')
+            ui.text('擦除并烧录')
+            assert not ui.js("return document.querySelector(arguments[0]).checked",choice)
+            ui.click(choice)
 
     def start_calls():
         return ui.js("return JSON.parse(JSON.stringify(window.__imagerSimulation.calls.filter(x=>x.cmd==='workbench_start_flash').map(x=>x.args)))")
@@ -161,7 +181,7 @@ def run(ui, fixtures):
         name,_,_,_,_,artifact=case
         confirm(case)
         assert not start_calls()
-        ui.click('.v2w-drawer .v2w-primary')
+        ui.click('.v2w-write-reminder .v2w-primary')
         ui.wait(lambda:len(start_calls())==1,'simulated start '+name)
         call=start_calls()[0]
         assert call['deviceId']==1 and call['firmwarePath']==str(f[artifact]),(name,call)
@@ -169,6 +189,8 @@ def run(ui, fixtures):
         cfg={'route':name}
         opts={'systemType':'vendor','vendorSetup':cfg}
         if name=='rk-emmc':
+            assert ui.js("return localStorage.getItem('lynx-imager.skip-emmc-erase-reminder.v1')")=='1'
+            ui.js("localStorage.removeItem('lynx-imager.skip-emmc-erase-reminder.v1')")
             cfg.update(targetKey=key,eraseConfirmed=True)
             opts.update(systemType='mainline',loaderPath=str(f['loader']),mainlineRoute='rockchip_raw_emmc',mode='full_erase',verify=True,postFlashAction='reboot')
         elif name=='nxp-uuu':
@@ -191,7 +213,7 @@ def run(ui, fixtures):
     original=f['wic'].read_bytes()
     try:
         f['wic'].write_bytes(bytes([original[0]^255])+original[1:])
-        ui.click('.v2w-drawer .v2w-primary')
+        ui.click('.v2w-write-reminder .v2w-primary')
         ui.text('提交前检查未通过')
         ui.text('厂商镜像或依赖文件已变化')
         assert not start_calls(), 'changed companion file reached the flasher'

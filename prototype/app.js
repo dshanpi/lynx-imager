@@ -131,7 +131,7 @@
       isSeries: true,
       name: "RK3588 系列",
       vendor: "瑞芯微",
-      chip: "RK3588 / RK3588S",
+      chip: "RK3588",
       subtitle: "选择具体板型后继续",
       thumbKind: "rk3588",
       children: [
@@ -155,27 +155,6 @@
           defaultSize: "2.40 GB",
           defaultPath: "D:\\Images\\rk3588-linux.img",
           specSummary: "标准 RK3588 开发板；Maskrom 模式下须先加载匹配的 RAM Loader 后才可执行 eMMC 完整擦除与写入。"
-        },
-        {
-          id: "lubancat-4",
-          name: "LubanCat-4 (RK3588S)",
-          displayLabel: "LubanCat-4 (RK3588S)",
-          vendor: "瑞芯微",
-          chip: "RK3588S",
-          subtitle: "瑞芯微 · eMMC · Maskrom / Loader",
-          thumbKind: "rk3588",
-          connectMethod: "USB 烧录",
-          modeHint: "Maskrom",
-          storageDefault: "eMMC",
-          defaultRoute: "完整镜像",
-          hasOfficialResource: false,
-          needsLoader: true,
-          loaderLabel: "RAM Loader",
-          defaultLoader: "rk3588s_spl_loader.bin",
-          defaultImage: "lubancat4-ubuntu.img",
-          defaultSize: "2.80 GB",
-          defaultPath: "D:\\Images\\lubancat4-ubuntu.img",
-          specSummary: "RK3588S 核心板型，使用专属 DDR/SPL Loader 初始化 eMMC 后执行完整镜像写入。"
         },
         {
           id: "rock-5b",
@@ -2858,7 +2837,7 @@ url = "${state.aiMcpUrl}"`,
             <div class="kv-list">
               <div class="kv-row"><span class="kv-key">T113-Pro (全志)</span><span class="kv-val">FEL · 厂家镜像 / 主线 NAND</span></div>
               <div class="kv-row"><span class="kv-key">F101 (全志)</span><span class="kv-val">FEL · 主线 SPI NOR + RAM FES Loader</span></div>
-              <div class="kv-row"><span class="kv-key">RK3588-EVB1 / LubanCat-4 / Rock 5B</span><span class="kv-val">Maskrom / Loader · eMMC 完整镜像 / 厂家包</span></div>
+              <div class="kv-row"><span class="kv-key">RK3588-EVB1 / Rock 5B</span><span class="kv-val">Maskrom / Loader · eMMC 完整镜像 / 厂家包</span></div>
             </div>`
         };
         render();
@@ -2901,7 +2880,7 @@ url = "${state.aiMcpUrl}"`,
         break;
       case "toggle-rk-series":
         state.rkSeriesExpanded = !state.rkSeriesExpanded;
-        if (!["rk3588-evb1", "lubancat-4", "rock-5b"].includes(state.boardId)) {
+        if (!["rk3588-evb1", "rock-5b"].includes(state.boardId)) {
           state.boardId = "rk3588-series";
         }
         render();

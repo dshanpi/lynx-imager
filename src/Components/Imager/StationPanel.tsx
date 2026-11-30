@@ -1,0 +1,213 @@
+import { useCallback, useEffect, useState } from 'react';
+import { QuickFlash } from './QuickFlash';
+import { PortPanel } from './PortPanel';
+import { BatchPanel } from './BatchPanel';
+import { StationHistory } from './StationHistory';
+import { invokeCommand } from '../../Platform/IPC';
+import type { StationRecipe, StationSnapshot } from '../../Platform/IPC/contracts/Station';
+import { formatErrorMessage } from '../../Utils';
+import { McpService } from './McpService';
+import type { useStationActivity } from './useStationActivity';
+import './StationPanel.css';
+
+export function SaveRecipe({
+  recipe,
+  saveLabel = '保存为可复用配置',
+}: {
+  recipe: StationRecipe;
+  saveLabel?: string;
+}) {
+  const [name, setName] = useState('');
+  const [notice, setNotice] = useState('');
+  const [saving, setSaving] = useState(false);
+  async function save() {
+    setSaving(true);
+    setNotice('');
+    try {
+      await invokeCommand('station_recipe', { recipe: { ...recipe, name: name.trim() } });
+      setNotice('已保存，可在「端口管理」绑定物理端口。');
+    } catch (e) {
+      setNotice(formatErrorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <details className="station-save-disclosure">
+      <summary>保存为可复用的产品配置</summary>
+      <div className="station-save">
+        <label>
+          产品配置名{' '}
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={recipe.model + ' · ' + recipe.medium}
+          />
+        </label>
+        <button type="button" disabled={!name.trim() || saving} onClick={() => void save()}>
+          {saveLabel}
+        </button>
+        <span role="status">{notice}</span>
+      </div>
+    </details>
+  );
+}
+
+type StationView = 'quick' | 'ports' | 'ai' | 'batch' | 'history';
+const titles = {
+  quick: '已绑定端口',
+  ports: '端口管理',
+  ai: 'MCP 烧录接口',
+  batch: '批量烧录',
+};
+interface StationPanelProps {
+  mode: StationView;
+  onOpenPorts: () => void;
+  onOpenWizard: () => void;
+  onOpenRecords: () => void;
+  onOpenHistory: () => void;
+  initialActor?: string;
+  activity: ReturnType<typeof useStationActivity>;
+  mcpPort: string;
+  onMcpPortChange: (port: string) => void;
+}
+export function StationPanel({
+  mode,
+  onOpenPorts,
+  onOpenWizard,
+  onOpenRecords,
+  onOpenHistory,
+  initialActor,
+  activity,
+  mcpPort,
+  onMcpPortChange,
+}: StationPanelProps) {
+  const [snapshot, setSnapshot] = useState<StationSnapshot>();
+  const [error, setError] = useState('');
+  const [pollError, setPollError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const refresh = useCallback(async () => {
+    setSnapshot(await invokeCommand('station_state', {}));
+  }, []);
+  useEffect(() => {
+    if (mode === 'history') return;
+    let active = true;
+    let timer = 0;
+    async function poll() {
+      try {
+        const s = await invokeCommand('station_state', {});
+        if (active) {
+          setSnapshot(s);
+          setPollError('');
+        }
+      } catch (e) {
+        if (active) setPollError(formatErrorMessage(e));
+      }
+      if (active) timer = window.setTimeout(poll, 1300);
+    }
+    void poll();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [mode]);
+  async function run(fn: () => Promise<unknown>, success = '') {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await fn();
+      activity.refresh();
+      await refresh();
+      setMessage(success);
+    } catch (e) {
+      setError(formatErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (mode === 'ai')
+    return (
+      <McpService
+        data={snapshot}
+        activity={activity}
+        busy={busy}
+        readError={pollError}
+        actionError={error}
+        run={run}
+        port={mcpPort}
+        onPortChange={onMcpPortChange}
+        onPorts={onOpenPorts}
+        onHistory={onOpenHistory}
+      />
+    );
+  if (mode === 'history') {
+    return (
+      <StationHistory
+        key={initialActor}
+        initialActor={initialActor}
+        onOpenRecords={onOpenRecords}
+        onOpenWizard={onOpenWizard}
+      />
+    );
+  }
+  return (
+    <section
+      className={mode === 'ports' ? 'station-panel ports-workspace' : 'station-panel'}
+      aria-label={titles[mode]}
+    >
+      <div className="station-heading">
+        <div>
+          <h1>{titles[mode]}</h1>
+          {mode === 'ports' && (
+            <p className="ports-purpose">
+              单台烧录成功后，软件会自动绑定本次使用的物理 USB 口和烧录配置。下次可按端口名称快速烧录。
+            </p>
+          )}
+        </div>
+      </div>
+      {(error || pollError) && (
+        <p className="station-error" role="alert">
+          {error || pollError}
+        </p>
+      )}
+      {message && (
+        <p className="station-message" role="status">
+          {message}
+        </p>
+      )}
+      <fieldset
+        className="station-controls"
+        disabled={busy || ((mode === 'batch' || mode === 'ports') && !!pollError)}
+      >
+        {!snapshot ? (
+          !pollError && <p role="status">正在读取本机配置…</p>
+        ) : mode === 'quick' ? (
+          <QuickFlash
+            data={snapshot}
+            busy={busy}
+            run={run}
+            onOpenPorts={onOpenPorts}
+            onOpenWizard={onOpenWizard}
+            onOpenHistory={onOpenHistory}
+          />
+        ) : mode === 'batch' ? (
+          <BatchPanel data={snapshot} busy={busy} run={run} onOpenHistory={onOpenHistory} />
+        ) : (
+          <PortPanel
+            data={snapshot}
+            busy={busy}
+            run={run}
+            onOpenWizard={onOpenWizard}
+          />
+        )}
+      </fieldset>
+    </section>
+  );
+}
+export interface PanelProps {
+  data: StationSnapshot;
+  busy: boolean;
+  run: (fn: () => Promise<unknown>, success?: string) => Promise<void>;
+}

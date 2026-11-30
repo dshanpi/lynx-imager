@@ -108,7 +108,7 @@ dialog.emmc-dialog {
 }
 .emmc-dialog .emmc-link {
   background: transparent;
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
   padding: 4px;
   font-size: 13px;
 }

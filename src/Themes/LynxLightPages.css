@@ -82,7 +82,7 @@
   .device-board-rail-heading
   > button {
   background: transparent;
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 :is([data-theme='lynx-light'], [data-theme='lynx-dark'])
@@ -123,7 +123,7 @@
 
 :is([data-theme='lynx-light'], [data-theme='lynx-dark'])
   :is(.device-workbench-kicker, .mcu-pipeline-title small) {
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
   font-size: var(--lynx-font-size-caption);
   letter-spacing: 0.08em;
 }
@@ -133,7 +133,7 @@
   border-radius: var(--lynx-radius-card);
   background: var(--lynx-accent-subtle);
   box-shadow: none;
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 :is([data-theme='lynx-light'], [data-theme='lynx-dark'])
@@ -220,7 +220,7 @@
 
 :is([data-theme='lynx-light'], [data-theme='lynx-dark']) .device-workbench-tabs button.is-active {
   background: var(--lynx-bg-selected);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
   box-shadow: none;
 }
 
@@ -494,7 +494,7 @@
   > svg {
   border-radius: var(--lynx-radius-control);
   background: var(--lynx-accent-subtle);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 :is([data-theme='lynx-light'], [data-theme='lynx-dark']) .device-ai-channel-chain article {
@@ -512,7 +512,7 @@
   border-color: var(--lynx-border);
   border-radius: var(--lynx-radius-control);
   background: var(--lynx-bg-surface);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 :is([data-theme='lynx-light'], [data-theme='lynx-dark']) .device-ai-call-table > button {
@@ -625,7 +625,7 @@
 :is([data-theme='lynx-light'], [data-theme='lynx-dark'])
   :is(.learning-side-card > button.active, .learning-workspace-center nav button.active) {
   background: var(--lynx-bg-selected);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 :is([data-theme='lynx-light'], [data-theme='lynx-dark'])
@@ -720,7 +720,7 @@
   ) {
   border-color: color-mix(in srgb, var(--lynx-accent) 40%, var(--lynx-border));
   background: var(--lynx-bg-selected);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
   box-shadow: none;
 }
 
@@ -858,7 +858,7 @@
 :is([data-theme='lynx-light'], [data-theme='lynx-dark']) .record-center-tabs button.is-active {
   border-color: color-mix(in srgb, var(--lynx-accent) 35%, var(--lynx-border));
   background: var(--lynx-bg-selected);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 :is([data-theme='lynx-light'], [data-theme='lynx-dark'])
@@ -924,7 +924,7 @@
 
 :is([data-theme='lynx-light'], [data-theme='lynx-dark'])
   :is(
-    .settings-panel button,
+    .settings-panel button:where(:not(.studio-header *)),
     .settings-panel input,
     .settings-panel select,
     .user-profile-card button
@@ -1028,7 +1028,7 @@
 [data-theme='lynx-dark'] .sdk-terminal-hero-icon {
   border-color: var(--lynx-border-strong);
   background: var(--lynx-accent-subtle);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 [data-theme='lynx-dark']
@@ -1075,7 +1075,7 @@
 }
 
 [data-theme='lynx-dark'] :is(.sdk-terminal-mcp-scope > svg, .sdk-terminal-mcp-scope code) {
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 [data-theme='lynx-dark'] .sdk-terminal-shell {
@@ -1091,7 +1091,7 @@
 [data-theme='lynx-dark'] .sdk-terminal-tabs button.is-active {
   border-bottom-color: var(--lynx-accent);
   background: var(--lynx-bg-surface);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 [data-theme='lynx-dark'] .sdk-terminal-page:not(.is-workspace) .sdk-terminal-stage {
@@ -1103,7 +1103,7 @@
 }
 
 [data-theme='lynx-dark'] .sdk-terminal-empty svg {
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 [data-theme='lynx-dark'] .sdk-terminal-empty strong {
@@ -1150,13 +1150,13 @@
 
 [data-theme='lynx-dark'] .board-flash-image > span {
   background: var(--lynx-accent-subtle);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 [data-theme='lynx-dark'] .board-flash-image button {
   border-color: var(--lynx-border-strong);
   background: var(--lynx-bg-surface);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 [data-theme='lynx-dark'] .board-flash-safety-note {
@@ -1178,7 +1178,7 @@
 [data-theme='lynx-dark'] #root .layout .sidebar-item.active {
   border-color: var(--lynx-border-strong);
   background: var(--lynx-bg-selected) !important;
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
   box-shadow: inset 3px 0 0 var(--lynx-accent) !important;
 }
 
@@ -1240,7 +1240,7 @@
   :is(.ais-section-tabs, .ais-run-filters, .ais-context-tabs)
   button.active {
   background: var(--lynx-bg-selected);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 [data-theme='lynx-dark'] #root .ais-empty-state {
@@ -1254,7 +1254,7 @@
 }
 
 [data-theme='lynx-dark'] #root .ais-empty-state > svg {
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 [data-theme='lynx-dark'] #root .ais-flow-sequence {
@@ -1314,7 +1314,7 @@
 
 [data-theme='lynx-dark'] #root .ais-provider-advanced-icon {
   background: var(--lynx-accent-subtle);
-  color: var(--lynx-accent);
+  color: var(--color-accent-ink, var(--lynx-accent));
 }
 
 [data-theme='lynx-dark'] #root .ais-provider-advanced summary strong {

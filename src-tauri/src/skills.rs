@@ -113,6 +113,33 @@ pub struct NativeSkillDocument {
 
 static CATALOG: OnceLock<Result<SkillsCatalog, String>> = OnceLock::new();
 
+pub(crate) const BOOT_MODE_SKILL: &str = "enter-flash-mode";
+const BOOT_MODE_FILES: &[(&str, &str)] = &[
+    (
+        "SKILL.md",
+        include_str!("../resources/skills/linux/enter-flash-mode/SKILL.md"),
+    ),
+    (
+        "references/rockchip.md",
+        include_str!("../resources/skills/linux/enter-flash-mode/references/rockchip.md"),
+    ),
+    (
+        "references/allwinner.md",
+        include_str!("../resources/skills/linux/enter-flash-mode/references/allwinner.md"),
+    ),
+    (
+        "references/nxp.md",
+        include_str!("../resources/skills/linux/enter-flash-mode/references/nxp.md"),
+    ),
+    (
+        "references/st.md",
+        include_str!("../resources/skills/linux/enter-flash-mode/references/st.md"),
+    ),
+    (
+        "references/kendryte.md",
+        include_str!("../resources/skills/linux/enter-flash-mode/references/kendryte.md"),
+    ),
+];
 const SERIAL_FILES: &[(&str, &str)] = &[(
     "SKILL.md",
     include_str!("../resources/skills/linux/serial-diagnostics/SKILL.md"),
@@ -160,8 +187,12 @@ const MCU_INCIDENT_FILES: &[(&str, &str)] = &[
     ),
 ];
 
-fn built_in_sources() -> [SkillSource; 7] {
+fn built_in_sources() -> [SkillSource; 8] {
     [
+        SkillSource {
+            entry: "SKILL.md",
+            files: BOOT_MODE_FILES,
+        },
         SkillSource {
             entry: "SKILL.md",
             files: SERIAL_FILES,

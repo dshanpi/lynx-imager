@@ -12,6 +12,16 @@ $cards = @(foreach ($disk in $disks) {
   if ($disk.NumberOfPartitions -gt 0) { $parts = @(Get-Partition -DiskNumber $disk.Number) }
   if ($parts | Where-Object { $_.IsBoot -or $_.IsSystem }) { continue }
   $volumes = @($parts | ForEach-Object { $_.AccessPaths } | Where-Object { $_ -and $_.StartsWith('\\?\Volume{') } | Select-Object -Unique)
-  [pscustomobject]@{ key=[int]$disk.Number; name=$disk.FriendlyName; bytes=[uint64]$disk.Size; sector=[int]$disk.LogicalSectorSize; identity=($drive.PNPDeviceID+'|'+$disk.SerialNumber+'|'+$disk.UniqueId); volumes=$volumes }
+  $location = ''
+  $node = $drive.PNPDeviceID
+  for ($level=0; $node -and $level -lt 12; $level++) {
+    if ($node -like 'USB\VID_*' -and $node -notmatch '&MI_[0-9a-f]{2}') {
+      $paths = (Get-PnpDeviceProperty -InstanceId $node -KeyName 'DEVPKEY_Device_LocationPaths' -ErrorAction SilentlyContinue).Data
+      $location = @($paths | Where-Object { $_ -match '#USB\(\d+\)$' } | Select-Object -First 1)[0]
+      break
+    }
+    $node = (Get-PnpDeviceProperty -InstanceId $node -KeyName 'DEVPKEY_Device_Parent' -ErrorAction SilentlyContinue).Data
+  }
+  [pscustomobject]@{ location=$location; key=[int]$disk.Number; name=$disk.FriendlyName; bytes=[uint64]$disk.Size; sector=[int]$disk.LogicalSectorSize; identity=($drive.PNPDeviceID+'|'+$disk.SerialNumber+'|'+$disk.UniqueId); volumes=$volumes }
 })
 ConvertTo-Json -InputObject $cards -Compress -Depth 4

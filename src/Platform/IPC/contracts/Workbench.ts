@@ -1,3 +1,4 @@
+import type { StationCommands } from './Station';
 import type { IpcCommandSpec, IpcEventSpec } from '../Types';
 
 export interface FirmwareApplication {
@@ -470,7 +471,15 @@ export interface WorkbenchWorkflowStep {
   error: string;
 }
 
-export interface WorkbenchCommandMap {
+interface SingleFlashPort {
+  model: string;
+  medium: string;
+  key: string;
+  vid: number;
+  pid: number;
+}
+
+export interface WorkbenchCommandMap extends StationCommands {
   workbench_list_hosts: IpcCommandSpec<undefined, WorkbenchHost[]>;
   workbench_save_credentials: IpcCommandSpec<{
     hostId: number;
@@ -502,7 +511,7 @@ export interface WorkbenchCommandMap {
     FirmwareConfirmation
   >;
   workbench_firmware_start: IpcCommandSpec<
-    { deviceId: number; confirmationId: string; confirmed: boolean },
+    { deviceId: number; confirmationId: string; confirmed: boolean; singlePort?: SingleFlashPort },
     string
   >;
   workbench_firmware_acceptance: IpcCommandSpec<
@@ -667,7 +676,7 @@ export interface WorkbenchCommandMap {
   workbench_test_flasher: IpcCommandSpec<{ kind: string; path: string }, string>;
   imager_card_list: IpcCommandSpec<Record<string, never>, ImagerCard[]>;
   imager_card_image: IpcCommandSpec<{ path: string }, ImagerCardImage>;
-  imager_card_write: IpcCommandSpec<{ card: ImagerCard; image: ImagerCardImage }>;
+  imager_card_write: IpcCommandSpec<{ card: ImagerCard; image: ImagerCardImage; model?: string }>;
   imager_board_loader: IpcCommandSpec<{ board: string }, string>;
   imager_usb_targets: IpcCommandSpec<
     Record<string, never>,
@@ -691,11 +700,13 @@ export interface WorkbenchCommandMap {
     {
       deviceId: number;
       firmwarePath: string;
+      singlePort?: SingleFlashPort;
       options?: {
         systemType: 'vendor' | 'mainline';
         loaderPath?: string;
         vendorSetup?: {
           route: WorkbenchVendorRoute;
+          uuuRecipe?: string;
           medium?: string;
           alt?: number;
           address?: string;
@@ -736,8 +747,9 @@ export interface NativeSkillSyncResult {
 }
 
 export interface WorkbenchEventMap {
+  'station-activity-changed': IpcEventSpec<null>;
   'imager-emmc-progress': IpcEventSpec<number>;
-  'imager-card-progress': IpcEventSpec<{ phase: string; bytes: number }>;
+  'imager-card-progress': IpcEventSpec<{ phase: string; bytes: number; cardKey?: string }>;
   'workbench-task-event': IpcEventSpec<{
     taskId: string;
     phase: string;
@@ -784,6 +796,7 @@ export interface LocalMcpStatus {
 
 export interface ImagerCard {
   key: string;
+  location?: string;
   name: string;
   bytes: number;
   sector: number;

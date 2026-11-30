@@ -2235,10 +2235,7 @@ impl LynxMcp {
             "Linux MCP",
             "USB 烧录设备扫描",
             format!("device:{}", scope.device_id),
-            crate::workbench::flasher::flasher_resource_key(
-                &scope.flasher_kind,
-                &scope.usb_binding,
-            ),
+            crate::station::resource(&app_handle, &scope.usb_binding),
         )?;
         let workbench = app_handle.state::<Arc<crate::workbench::WorkbenchState>>();
         let device_lock = workbench.device_lock(scope.device_id)?;
@@ -2761,6 +2758,7 @@ impl LynxMcp {
             crate::workbench::flasher::StartFlashExecutionContext {
                 hardware_guard,
                 preserve_serial_monitor,
+                ..Default::default()
             },
         )?;
 
@@ -2831,10 +2829,7 @@ impl LynxMcp {
             "Linux MCP",
             "Allwinner 主线 FEL 启动",
             format!("device:{}", scope.device_id),
-            crate::workbench::flasher::flasher_resource_key(
-                &scope.flasher_kind,
-                &scope.usb_binding,
-            ),
+            crate::station::resource(&app_handle, &scope.usb_binding),
         )?;
         let task_id = format!(
             "mainline-{}",
@@ -3567,10 +3562,7 @@ impl LynxMcp {
                     "Linux MCP",
                     operation,
                     format!("device:{}", scope.device_id),
-                    crate::workbench::flasher::flasher_resource_key(
-                        &scope.flasher_kind,
-                        &scope.usb_binding,
-                    ),
+                    crate::station::resource(&app_handle, &scope.usb_binding),
                 )?
             }
         };

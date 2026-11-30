@@ -1,0 +1,131 @@
+import type { IpcCommandSpec } from '../Types';
+
+export interface StationRecipe {
+  name: string;
+  model: string;
+  medium: string;
+  kind: string;
+  image: string;
+  deviceId: number | null;
+  candidateId?: string;
+  options: object;
+}
+export interface StationPort {
+  physical?: string;
+  routes: Record<string, string>;
+  factoryRoutes?: Record<string, string>;
+  selected: string;
+  enabled: boolean;
+  agentFlash: boolean;
+  agentBind: boolean;
+}
+export interface StationCandidate {
+  key: string;
+  physical: string;
+  label: string;
+}
+export interface RecentSingleTarget {
+  name: string;
+  binding: string;
+  kind: string;
+  finishedAt: number;
+  locationLabel?: string;
+  model?: string;
+  medium?: string;
+  image?: string;
+}
+export interface StationSlot {
+  binding: string;
+  status: string;
+  detail: string;
+  progress: number | null;
+}
+export interface StationSnapshot {
+  recipes: Record<string, StationRecipe>;
+  ports: Record<string, StationPort>;
+  reservedPorts: string[];
+  lastProduct: string;
+  batchCapacity: number;
+  busy: string[];
+  batch: null | {
+    id: string;
+    recipe: string;
+    accepting: boolean;
+    ready: boolean;
+    slots: Record<string, StationSlot>;
+    message: string;
+  };
+  endpoint: string | null;
+  token: string | null;
+  lanEnabled: boolean;
+  lanEndpoint: string | null;
+  lanError: string | null;
+}
+export interface StationFilter {
+  port?: string;
+  product?: string;
+  batch?: string;
+  status?: string;
+  id?: string;
+  offset?: number;
+  actor?: string;
+  query?: string;
+  limit?: number;
+}
+export interface StationJob {
+  id: string;
+  batch: string | null;
+  port: string;
+  product: string;
+  actor: string;
+  image: string;
+  sha: string;
+  started: number;
+  finished: number | null;
+  status: string;
+  detail: string;
+  native: string | null;
+  progress: number | null;
+  phase: string | null;
+}
+export interface StationActivity {
+  endpoint: string | null;
+  authorizedPorts: number;
+  lastClient: { name: string; at: number } | null;
+  lastRejection: { port: string; reason: string; at: number } | null;
+  jobs: StationJob[];
+}
+export interface StationCommands {
+  station_activity: IpcCommandSpec<Record<string, never>, StationActivity>;
+  station_recipe: IpcCommandSpec<{ recipe: StationRecipe; createOnly?: boolean }, void>;
+  station_state: IpcCommandSpec<Record<string, never>, StationSnapshot>;
+  station_recent_single_ports: IpcCommandSpec<Record<string, never>, RecentSingleTarget[]>;
+  station_scan: IpcCommandSpec<{ recipe: string }, StationCandidate[]>;
+  station_port: IpcCommandSpec<
+    {
+      setup: {
+        name: string;
+        recipe: string;
+        binding: string;
+        enabled: boolean;
+        agentFlash: boolean;
+        agentBind: boolean;
+        createOnly?: boolean;
+      };
+    },
+    void
+  >;
+  station_port_enabled: IpcCommandSpec<{ name: string; enabled: boolean }, void>;
+  station_forget: IpcCommandSpec<{ name: string }, void>;
+  station_jobs: IpcCommandSpec<{ filter: StationFilter }, StationJob[]>;
+  station_flash: IpcCommandSpec<
+    { port: string; image?: string; expected?: { recipe: StationRecipe; binding: string } },
+    string
+  >;
+  station_batch_start: IpcCommandSpec<{ recipe: string }, string>;
+  station_batch_expand: IpcCommandSpec<{ slots: number }, void>;
+  station_batch_reduce: IpcCommandSpec<{ slots: number; expectedSlots: number }, void>;
+  station_batch_stop: IpcCommandSpec<Record<string, never>, void>;
+  station_mcp: IpcCommandSpec<{ enable: boolean; port: number }, void>;
+  station_mcp_lan: IpcCommandSpec<{ enabled: boolean }, void>;
+}

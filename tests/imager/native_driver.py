@@ -114,5 +114,9 @@ def launch(binary, desktop_scale=1):
         web.session='/session/'+session['sessionId']
         stack.callback(web.call,'DELETE',web.session)
         web.call('POST',web.session+'/window/rect',{'width':1290,'height':790,'x':0,'y':0})
-        wait(lambda:web.js("return location.origin==='tauri://localhost' && !!document.querySelector('.imager-app-header')"),'native basic workspace',40)
+        welcome='[data-testid="first-launch-start"]'
+        wait(lambda:web.js("return location.origin==='tauri://localhost' && !!document.querySelector(arguments[0] + ', .flash-home')",welcome),'native startup',40)
+        if web.find(welcome):
+            web.click(welcome)
+        wait(lambda:web.js("return !!document.querySelector('.flash-home')"),'native basic workspace',40)
         yield web,temp

@@ -986,6 +986,15 @@
     "updatePartitionFailed": "파티션 업데이트 실패"
   },
   "settings": {
+    "studio": {
+      "general": "일반",
+      "about": "정보 및 지원",
+      "back": "작업 화면으로",
+      "generalHint": "언어 및 모양",
+      "deviceHint": "장치 검색 및 USB 백엔드",
+      "cloudHint": "클라우드 설정 동기화",
+      "diagnosticsHint": "로컬 로그 및 오류 보고"
+    },
     "savedPreferences": "설정을 저장했습니다.",
     "autoScanDevices": "장치 자동 스캔 (핫플러그)",
     "cancel": "취소",

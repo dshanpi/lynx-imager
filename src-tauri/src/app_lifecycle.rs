@@ -33,7 +33,9 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     log::info!("LYNX_LIFECYCLE_SETUP_BEGIN");
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = crate::imager_board_loader::imager_board_loader(handle, "DshanPI-A1".into()).await {
+        if let Err(e) =
+            crate::imager_board_loader::imager_board_loader(handle, "DshanPI-A1".into()).await
+        {
             log::warn!("Board loader cache: {e}");
         }
     });
@@ -43,6 +45,10 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .path()
         .app_data_dir()
         .map_err(Box::<dyn std::error::Error>::from)?;
+    app.manage(
+        crate::station::Station::open(&data_dir.join("imager-station.sqlite"))
+            .map_err(boxed_io_error)?,
+    );
     let local_learning = learning::local::LocalLearningState::open(
         &data_dir.join("learning.sqlite"),
         data_dir.clone(),
@@ -103,6 +109,13 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let records = Arc::new(records);
     app.manage(records.clone());
     app.manage(workbench.clone());
+    let restore_app = app.handle().clone();
+    let restore_workbench = workbench.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = crate::station::single::restore_history(&restore_app, &restore_workbench) {
+            log::warn!("Could not restore single-flash USB bindings: {error}");
+        }
+    });
     let cloud_sync = cloud_sync::CloudSyncState::open(&data_dir.join("cloud-sync.sqlite"))
         .map_err(boxed_io_error)?;
     app.manage(Arc::new(cloud_sync));
@@ -110,8 +123,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|error| boxed_io_error(error.to_string()))?;
     crate::supervisor::register_task_lifecycle_port(app.handle())
         .map_err(|error| boxed_io_error(error.to_string()))?;
-    supervisor::scheduler::start(app.handle().clone());
-    cloud_sync::start(app.handle().clone());
+    // This workspace accepts automatic hardware actions only through its port grants and active batch.
     diagnostics::start(app.handle().clone());
     // 启动 USB 设备插拔监听（事件驱动设备扫描，替代前端轮询）
     ch347::device_notifier::start(app.handle().clone());

@@ -994,6 +994,15 @@
     "updatePartitionFailed": "Failed to update partition"
   },
   "settings": {
+    "studio": {
+      "general": "General",
+      "about": "About & support",
+      "back": "Back to workspace",
+      "generalHint": "Language and appearance",
+      "deviceHint": "Device scanning and USB backend",
+      "cloudHint": "Cloud configuration sync",
+      "diagnosticsHint": "Local logs and error reports"
+    },
     "savedPreferences": "Settings saved.",
     "autoScanDevices": "Auto Scan Devices (Hot-plug)",
     "cancel": "Cancel",

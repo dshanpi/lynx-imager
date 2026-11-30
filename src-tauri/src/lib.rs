@@ -22,6 +22,7 @@ mod hardware_monitor;
 mod hardware_safety;
 mod hotplug;
 mod imager_card;
+mod station;
 pub use imager_card::entry as card_worker_entry;
 mod imager_board_loader;
 mod imager_drivers;

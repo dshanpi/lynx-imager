@@ -166,8 +166,8 @@
 }
 .v2c-layout .v2c-filters button[aria-pressed='true'],
 .v2c-layout .v2c-solid {
-  background: var(--vc-accent);
-  color: #fff;
+  background: var(--color-primary, var(--vc-accent));
+  color: var(--color-on-primary, #fff);
   border-color: var(--vc-accent);
 }
 .v2c-brandmark {
@@ -1062,7 +1062,7 @@
   --vc-panel: var(--color-surface);
   --vc-soft: var(--color-subtle);
   --vc-shade: var(--color-selected);
-  --vc-accent: var(--color-primary);
+  --vc-accent: var(--color-brand);
   --vc-tint: var(--color-selected);
 }
 .imager-themed[data-theme='dark'] .v2c-layout .v2c-task-preview img {

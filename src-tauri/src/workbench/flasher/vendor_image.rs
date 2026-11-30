@@ -13,10 +13,11 @@ use std::{
     path::Path,
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VendorSetup {
     pub route: String,
+    uuu_recipe: Option<String>,
     medium: Option<String>,
     alt: Option<u8>,
     address: Option<String>,
@@ -538,6 +539,14 @@ fn script_words(s: &str) -> Option<Vec<String>> {
     quote.is_none().then_some(result)
 }
 
+pub(crate) fn current_uuu_dependencies(path: &Path) -> Result<serde_json::Value, String> {
+    let report = inspect("nxp-uuu", path)?;
+    if let Some(problem) = report.blockers.first() {
+        return Err(problem.clone());
+    }
+    serde_json::to_value(report.dependencies).map_err(|e| e.to_string())
+}
+
 impl VendorSetup {
     pub(super) fn check_evidence(&self, report: &Inspection) -> Result<(), String> {
         if self.route == "nxp-uuu" && self.dependencies.as_ref() != Some(&report.dependencies) {
@@ -587,7 +596,8 @@ impl VendorSetup {
             _ => return Err("未知厂商路线".into()),
         };
         let raw_rk = self.route == "rk-emmc";
-        if options.system_type != if raw_rk { "mainline" } else { "vendor" }
+        if (self.uuu_recipe.is_some() && self.route != "nxp-configured")
+            || options.system_type != if raw_rk { "mainline" } else { "vendor" }
             || (raw_rk && options.mainline_route.as_deref() != Some("rockchip_raw_emmc"))
             || (self.medium.is_some() && expected.0 != "kendryte")
             || (self.alt.is_some() && expected.0 != "st")
@@ -626,7 +636,10 @@ impl VendorSetup {
             "rk-emmc" => Some(json!({"raw":true,"loaderPath":options.loader_path,"medium":"emmc"})),
             "nxp-uuu" => return Ok(Some(Vec::new())),
             "nxp-configured" => {
-                let args = parse_extra_args(&device.flasher_args)?;
+                let args = match &self.uuu_recipe {
+                    Some(recipe) => vec!["-b".into(), recipe.clone()],
+                    None => parse_extra_args(&device.flasher_args)?,
+                };
                 if !matches!(args.as_slice(), [option,recipe] if option=="-b" && matches!(recipe.as_str(),"emmc"|"sd"|"emmc_all"|"sd_all"|"spl"|"qspi"|"nand"|"nvme_all"|"fspinand"))
                 {
                     return Err(

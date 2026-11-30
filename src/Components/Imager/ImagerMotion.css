@@ -1,0 +1,277 @@
+/* Shared interaction states and motion for the flashing workspaces. */
+.imager-studio {
+  --action-press-time: 90ms;
+  --action-paint-time: 150ms;
+  --action-release-time: 210ms;
+  --panel-enter-time: 180ms;
+  --action-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --action-release: cubic-bezier(0.26, 0.83, 0.35, 1.09);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #root .imager-studio :is(button, summary):not(:disabled, [aria-disabled='true'], .copy-feedback) {
+    transition:
+      background-color var(--action-paint-time) ease-out,
+      border-color var(--action-paint-time) ease-out,
+      color var(--action-paint-time) ease-out,
+      box-shadow var(--action-paint-time) ease-out,
+      filter var(--action-paint-time) ease-out,
+      translate var(--action-release-time) var(--action-release),
+      scale var(--action-release-time) var(--action-release);
+  }
+
+  .imager-studio :where(.maker-grid button, .saved-platform-open, .target-model-row) {
+    --action-press-scale: 0.99;
+  }
+
+  /* These controls retain a fixed hit area along the window and navigation rails. */
+  .imager-studio
+    :where(
+      .studio-window-controls button,
+      .studio-rail nav button,
+      .studio-flyout button,
+      .settings-rail button,
+      .single-steps button
+    ) {
+    --action-press-scale: 1;
+    --action-press-offset: 0px;
+  }
+
+  .imager-studio :is(.studio-window-controls button, .v2-primary) > svg {
+    transition:
+      translate var(--action-release-time) var(--action-ease-out),
+      scale var(--action-release-time) var(--action-release);
+  }
+
+  .imager-studio .workspace-nav {
+    --workspace-cubic-out: cubic-bezier(0.33, 1, 0.68, 1);
+  }
+
+  /* Motion Prompt #1-118 · MIT License (c) 2026 Hannah · https://kittenjam-motion-library.vercel.app/ */
+  .workspace-nav .workspace-icon {
+    transition:
+      background-color 200ms var(--workspace-cubic-out),
+      color 200ms var(--workspace-cubic-out);
+  }
+
+  .workspace-nav .workspace-label {
+    transition:
+      color 200ms var(--workspace-cubic-out),
+      translate 200ms var(--workspace-cubic-out);
+  }
+
+  .workspace-nav button:focus-visible:enabled:not([aria-current]) > .workspace-icon {
+    animation: imager-nav-icon-pulse 350ms ease-in-out;
+  }
+
+  .workspace-nav button:focus-visible:enabled:not([aria-current]) > .workspace-label {
+    translate: 2px 0;
+  }
+
+  @keyframes imager-nav-icon-pulse {
+    50% {
+      scale: 1.1;
+    }
+  }
+
+  /* Motion Prompt #1-105 · MIT License (c) 2026 Emil Kowalski · https://github.com/emilkowalski/skills */
+  .workspace-nav .workspace-icon > svg {
+    transition: scale 250ms var(--workspace-cubic-out);
+  }
+
+  .workspace-nav button:enabled:active > .workspace-icon > svg {
+    scale: 0.97;
+    transition-duration: 100ms;
+  }
+
+  .imager-studio
+    :is(
+      .batch-chip-picker summary svg,
+      .agent-job summary > svg:last-child,
+      .history-chevron,
+      .history-refinements summary svg
+    ) {
+    transition: transform var(--action-release-time) var(--action-ease-out);
+  }
+
+  .imager-studio
+    :is(
+      .history-search,
+      .history-toolbar select,
+      .history-exact-fields input,
+      .vi-device,
+      .reader-row,
+      .station-controls :is(input, select),
+      .single-step-number,
+      .v2w-stage-icon,
+      .batch-device,
+      .agent-feed,
+      .service-state,
+      .port-state
+    ) {
+    transition:
+      background-color var(--action-paint-time) ease-out,
+      border-color var(--action-paint-time) ease-out,
+      color var(--action-paint-time) ease-out,
+      box-shadow var(--action-paint-time) ease-out;
+  }
+
+  .imager-studio .batch-device progress::-webkit-progress-bar {
+    transition: background-color var(--action-paint-time) ease-out;
+  }
+
+  .imager-studio .batch-device progress::-webkit-progress-value {
+    transition: background-color var(--action-paint-time) ease-out;
+  }
+
+  .imager-studio .studio-flyout {
+    transform-origin: right top;
+  }
+
+  .imager-studio .batch-chip-menu[data-above='true'] {
+    --popover-offset: 4px;
+    transform-origin: left bottom;
+  }
+
+  .imager-studio .batch-chip-menu[data-above='false'] {
+    transform-origin: left top;
+  }
+
+  .imager-studio details[open] > :is(.studio-flyout, .batch-chip-menu) {
+    animation: imager-popover-in var(--panel-enter-time) var(--action-ease-out);
+  }
+
+  .imager-studio .station-spread > .station-panel {
+    animation: imager-workspace-in var(--panel-enter-time) ease-out;
+  }
+
+  .imager-studio
+    :is(
+      .history-record,
+      .history-refinements details,
+      .mcp-help,
+      .agent-job,
+      .station-save-disclosure,
+      .target-chip-help,
+      .v2c-path-entry,
+      .imager-file-details,
+      .r3-connect-facts details,
+      .port-scan-error details,
+      .run-detail
+    )[open]
+    > :not(summary),
+  .imager-studio
+    :is(
+      .imager-screen:not([hidden])
+        .v2-control-area
+        > :is(.target-picker, .image-desk, .card-writer, .r3-connect),
+      .studio-settings-body > .settings-content,
+      .batch-slot-form,
+      .batch-editor,
+      .ports-editor,
+      .port-remove-confirm,
+      .station-confirm,
+      .mcp-notice,
+      .station-message,
+      .v2w-confirm-layout,
+      .v2w-success,
+      .v2w-failure
+    ) {
+    animation: imager-panel-in var(--panel-enter-time) var(--action-ease-out);
+  }
+
+  .imager-studio :is(.imager-records, .emmc-dialog)[open] {
+    animation: imager-popover-in var(--panel-enter-time) var(--action-ease-out);
+  }
+
+  .imager-studio .vi-scan-icon {
+    animation: imager-scan-turn 1.2s linear infinite;
+  }
+
+  @keyframes imager-workspace-in {
+    from {
+      opacity: 0.76;
+    }
+  }
+
+  @keyframes imager-panel-in {
+    from {
+      opacity: 0.76;
+      translate: 0 4px;
+    }
+  }
+
+  @keyframes imager-popover-in {
+    from {
+      opacity: 0.65;
+      translate: 0 var(--popover-offset, -4px);
+      scale: 0.985;
+    }
+  }
+
+  @keyframes imager-scan-turn {
+    to {
+      rotate: 360deg;
+    }
+  }
+
+  .studio-shell input.mcp-switch {
+    transition:
+      background-color var(--action-release-time) ease-out,
+      border-color var(--action-paint-time) ease-out;
+  }
+
+  .mcp-switch::before {
+    transition:
+      translate var(--action-release-time) var(--action-ease-out),
+      background-color var(--action-release-time) ease-out;
+  }
+
+  #root
+    .imager-studio
+    :is(button, .studio-pill, .batch-chip-picker summary):active:not(
+      :disabled,
+      [aria-disabled='true'],
+      .copy-feedback
+    ) {
+    translate: 0 var(--action-press-offset, 1px);
+    scale: var(--action-press-scale, 0.97);
+    transition-duration: var(--action-press-time);
+  }
+
+  .imager-studio .studio-window-controls button:enabled:active > svg {
+    scale: 0.86;
+    transition-duration: var(--action-press-time);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .workspace-nav button:hover:enabled:not([aria-current]) > .workspace-icon {
+    animation: imager-nav-icon-pulse 350ms ease-in-out;
+  }
+
+  .workspace-nav button:hover:enabled:not([aria-current]) > .workspace-label {
+    translate: 2px 0;
+  }
+
+  #root
+    .imager-studio
+    :is(.home-primary, .station-primary, .v2-primary, .v2w-primary, .maker-grid button):hover:not(
+      :active,
+      :disabled,
+      [aria-disabled='true']
+    ) {
+    translate: 0 -2px;
+    box-shadow: 0 4px 9px color-mix(in srgb, var(--color-text) 13%, transparent);
+  }
+
+  .imager-studio .v2-primary:enabled:hover:not(:active) > svg:last-child {
+    translate: 2px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .imager-studio :is(.popup-overlay, .popup) {
+    animation: none;
+  }
+}

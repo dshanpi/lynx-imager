@@ -1,4 +1,3 @@
-import type { RefObject } from 'react';
 import { LynxIcon } from '../../CoreUI';
 import type {
   WorkbenchDevice,
@@ -15,7 +14,6 @@ import { ImageLayout, vendorLayouts } from './ImageLayout';
 import './VendorRoutePanel.css';
 
 interface RouteProps {
-  dropRef: RefObject<HTMLDivElement | null>;
   boardName: string;
   mode: string;
   vendor: WorkbenchDevice['chipVendor'];
@@ -46,7 +44,7 @@ const flasherPrograms: Partial<Record<RouteProps['vendor'], string>> = {
 };
 const descriptions: Record<VendorSelection['route'], string> = {
   'rk-update': '选择板厂提供的 update.img，使用包内的固件结构。',
-  'rk-emmc': '选择 .img、.img.xz 或 .img.gz 整盘镜像，并提供与板型匹配的 RK RAM Loader。',
+  'rk-emmc': '选择与板型匹配的 RK RAM Loader 和 .img、.img.xz 或 .img.gz 整盘镜像。',
   'nxp-uuu': '从本地选择 UUU 脚本。保留脚本和配套文件的原有目录结构。',
   'nxp-configured': '选择单板已保存 UUU 配置要求的输入文件。目标介质和执行顺序由单板配置决定。',
   'st-dfuse': '从 DfuSe 容器读取 Alternate、元素地址与长度，在设备连接时核对目标。',
@@ -55,7 +53,6 @@ const descriptions: Record<VendorSelection['route'], string> = {
   'k230-raw': '整个文件从所选介质的偏移 0 写入。请核对实际板型和介质。',
 };
 export function VendorRoutePanel({
-  dropRef,
   boardName,
   mode,
   vendor,
@@ -101,7 +98,52 @@ export function VendorRoutePanel({
           </div>
         </div>
         <p>{descriptions[s.route]}</p>
-        <div className="vendor-file vendor-image-slot" ref={dropRef}>
+        {s.route === 'nxp-configured' && (
+          <label>
+            UUU 配方{' '}
+            <select
+              value={s.uuuRecipe ?? ''}
+              onChange={(e) => onChange({ ...s, uuuRecipe: e.target.value })}
+            >
+              <option value="">使用已保存的单板配置</option>
+              {[
+                'emmc',
+                'emmc_all',
+                'sd',
+                'sd_all',
+                'qspi',
+                'nand',
+                'fspinand',
+                'nvme_all',
+                'spl',
+              ].map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {s.route === 'rk-emmc' && (
+          <>
+            <div className="vendor-file" data-imager-drop="loader">
+              <LynxIcon name="board" size={24} />
+              <div>
+                <small>RK RAM Loader</small>
+                <strong title={loaderPath}>
+                  {loaderPath ? basename(loaderPath) : '选择或拖入配套 Loader'}
+                </strong>
+              </div>
+              <button type="button" onClick={onChooseLoader}>
+                <LynxIcon name="folder" size={16} /> {loaderPath ? '更换 Loader' : '选择 Loader'}
+              </button>
+            </div>
+            {loaderError && (
+              <p className="vendor-issue" role="alert">
+                Loader 读取失败：{loaderError}
+              </p>
+            )}
+          </>
+        )}
+        <div className="vendor-file vendor-image-slot" data-imager-drop="image">
           <LynxIcon name={s.route === 'nxp-uuu' ? 'code' : 'document'} size={24} />
           <div>
             <small>{s.route === 'nxp-uuu' ? 'UUU 脚本' : '镜像文件'}</small>
@@ -111,17 +153,6 @@ export function VendorRoutePanel({
             <LynxIcon name="folder" size={16} /> {imagePath ? '更换文件' : '选择文件'}
           </button>
         </div>
-        {s.route === 'rk-emmc' && (
-          <div className="vendor-file">
-            <span>RK RAM Loader</span>
-            <strong title={loaderPath}>
-              {loaderPath ? basename(loaderPath) : '缺少配套 Loader'}
-            </strong>
-            <button type="button" onClick={onChooseLoader}>
-              {loaderPath ? '更换 Loader' : '选择 Loader'}
-            </button>
-          </div>
-        )}
         {result && (
           <div className="vendor-readout">
             <h4>{title}</h4>
@@ -148,11 +179,6 @@ export function VendorRoutePanel({
               </p>
             )}
           </div>
-        )}
-        {s.route === 'rk-emmc' && loaderError && (
-          <p className="vendor-issue" role="alert">
-            Loader 读取失败：{loaderError}
-          </p>
         )}
       </section>
       <aside className="vendor-detail vendor-context" aria-label="本次写入目标">
@@ -200,7 +226,7 @@ export function VendorTargetPanel({
   const patch = (p: Partial<VendorSelection>) =>
     onChange({
       ...s,
-      ...(s.targetKey !== key ? { alt: '', address: '', medium: '', eraseConfirmed: false } : {}),
+      ...(s.targetKey !== key ? { alt: '', address: '', medium: '' } : {}),
       ...p,
       targetKey: key,
     });
@@ -215,19 +241,10 @@ export function VendorTargetPanel({
             <dd>{usb ? usb.chip + ' · USB ' + key : '等待连接 RK 设备'}</dd>
           </div>
           <div>
-            <dt>写入区域</dt>
+            <dt>擦除与写入范围</dt>
             <dd>eMMC 用户区整盘</dd>
           </div>
         </dl>
-        <label className="vendor-check">
-          <input
-            type="checkbox"
-            checked={current && s.eraseConfirmed}
-            disabled={!usb}
-            onChange={(e) => patch({ eraseConfirmed: e.target.checked })}
-          />
-          先擦除整个 eMMC 用户区，再写入镜像。
-        </label>
       </section>
     );
   if (s.route.startsWith('st-')) {

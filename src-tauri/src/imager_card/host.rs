@@ -68,6 +68,7 @@ mod platform {
             let sector = text(&p, "queue/logical_block_size").parse().unwrap_or(0);
             let name = text(&p, "device/model");
             cards.push(Card {
+                location: String::new(),
                 key: key.clone(),
                 name: if name.is_empty() { key } else { name },
                 bytes,
@@ -199,6 +200,10 @@ mod platform {
     }
     fn entry(v: &Value) -> Option<Card> {
         Some(Card {
+            location: v["location"]
+                .as_str()
+                .unwrap_or_default()
+                .to_ascii_lowercase(),
             key: v["key"].as_u64()?.to_string(),
             name: v["name"].as_str()?.into(),
             bytes: v["bytes"].as_u64()?,
@@ -354,6 +359,7 @@ mod platform {
             {
                 if bytes > 0 {
                     cards.push(Card {
+                        location: String::new(),
                         key: key.into(),
                         name: v["MediaName"].as_str().unwrap_or(key).into(),
                         bytes,

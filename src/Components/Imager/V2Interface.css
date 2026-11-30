@@ -107,8 +107,8 @@
   font-size: 14px;
   font-weight: 650;
   flex: 0 0 auto;
-  background: var(--vi-blue);
-  color: white;
+  background: var(--color-primary, var(--vi-blue));
+  color: var(--color-on-primary, white);
   width: 23px;
   height: 23px;
 }
@@ -203,6 +203,9 @@
   color: var(--vi-muted);
   border-left: 1px solid var(--vi-border);
   padding-left: 8px;
+}
+.vi-empty .vi-scan-icon {
+  color: var(--color-brand);
 }
 .vi-empty {
   padding: 16px 12px;

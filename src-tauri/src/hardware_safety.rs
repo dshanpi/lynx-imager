@@ -129,6 +129,12 @@ impl HardwareSafetyState {
         })
     }
 
+    pub(crate) fn conflicts(&self, key: &str) -> bool {
+        self.activities.lock().map_or(true, |all| {
+            all.values()
+                .any(|a| a.resource_key.as_ref().is_none_or(|k| k == key))
+        })
+    }
     fn descriptions(&self) -> Vec<String> {
         self.activities
             .lock()
@@ -151,6 +157,9 @@ impl HardwareSafetyState {
 
 pub fn active_reasons<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
     let mut reasons = Vec::new();
+    if crate::station::busy(app) {
+        reasons.push("烧录端口或工厂批次正在工作".to_owned());
+    }
     if let Some(safety) = app.try_state::<HardwareSafetyState>() {
         reasons.extend(safety.descriptions());
     }

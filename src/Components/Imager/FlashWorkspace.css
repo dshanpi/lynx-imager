@@ -3,7 +3,7 @@
   --v2-ink: var(--color-text);
   --v2-secondary: var(--color-muted);
   --v2-line: var(--color-border);
-  --v2-blue: var(--color-primary);
+  --v2-blue: var(--color-brand);
   --v2-active: var(--color-selected);
   --v2-tint: var(--color-background);
   --v2-green: var(--color-connected);

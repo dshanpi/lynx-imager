@@ -12,12 +12,136 @@ const qa = (window.pageFixture = {
   failRecords: false,
   failDiagnostics: false,
   failSettings: false,
+  stationEndpoint: null,
+  stationToken: null,
+  stationLanEnabled: sessionStorage.qaMcpLanEnabled === 'true',
+  stationLanEndpoint: null,
+  stationRecipes: {},
+  stationPorts: {},
+  stationBusy: [],
+  stationReserved: [],
+  stationCandidates: {},
+  stationBatch: null,
+  batchCapacity: Number(sessionStorage.qaBatchCapacity ?? 50),
+  agentJobs: [],
 });
 if (sessionStorage.qaBoard) qa.devices = [JSON.parse(sessionStorage.qaBoard)];
+function recordSinglePort(key, name, recipe) {
+  if (qa.stationPorts[name]) return;
+  qa.stationRecipes[recipe.name] = recipe;
+  qa.stationPorts[name] = { physical: key, routes: { [recipe.name]: key }, selected: recipe.name,
+    enabled: true, agentFlash: true, agentBind: false };
+}
 mockIPC(
   async (cmd, args) => {
     qa.calls.push(cmd);
     switch (cmd) {
+      case 'station_state':
+        if (qa.stationReadError) throw Error('无法读取本机服务');
+        if (qa.singleFlash && qa.tasks.some(t => t.taskId === 'qa-flash' && t.status === 'success')) {
+          const { singlePort: port, options, firmwarePath, deviceId } = qa.singleFlash;
+          const recipe = { name: port.model + ' · ' + port.medium, model: port.model, medium: port.medium,
+            kind: qa.usb.find(d => d.key === port.key)?.flasherKind, image: firmwarePath, deviceId, options };
+          recordSinglePort(port.key, 'USB 端口 ' + port.key, recipe);
+          qa.singleFlash = null;
+        }
+        return { recipes: qa.stationRecipes, ports: qa.stationPorts, reservedPorts: qa.stationReserved,
+          busy: qa.stationBusy, lastProduct: qa.lastProduct ?? '', batch: qa.stationBatch, batchCapacity: qa.batchCapacity,
+          endpoint: qa.stationEndpoint, token: qa.stationToken, lanEnabled: qa.stationLanEnabled,
+          lanEndpoint: qa.stationLanEndpoint, lanError: null };
+      case 'station_recipe':
+        if (args.createOnly && Object.hasOwn(qa.stationRecipes, args.recipe.name))
+          throw Error('已有同名配置');
+        qa.stationRecipes[args.recipe.name] = args.recipe;
+        return;
+      case 'station_scan':
+        return qa.stationCandidates[args.recipe] ?? [];
+      case 'station_recent_single_ports':
+        return qa.recentSinglePorts ?? [];
+      case 'station_port': {
+        const { name, recipe, binding, enabled, agentFlash, agentBind, createOnly } = args.setup;
+        if (qa.stationBusy.includes(name) || qa.stationReserved.includes(name)) throw Error('端口正在使用');
+        const existing = qa.stationPorts[name];
+        if (createOnly && existing) throw Error('已有同名 USB 口');
+        const candidate = qa.stationCandidates[recipe]?.find(c => c.key === binding);
+        if (!candidate && existing?.routes[recipe] !== binding) throw Error('接口已断开');
+        const physical = candidate?.physical ?? existing?.physical;
+        if (existing?.physical && existing.physical !== physical) throw Error('请选择原来的 USB 口');
+        qa.stationPorts[name] = {
+          ...existing, physical, selected: recipe, routes: { ...existing?.routes, [recipe]: binding },
+          enabled, agentFlash, agentBind,
+        };
+        return;
+      }
+      case 'station_port_enabled': {
+        if (qa.stationBusy.includes(args.name) || qa.stationReserved.includes(args.name)) throw Error('端口正在使用');
+        const port = qa.stationPorts[args.name];
+        if (!port) throw Error('未知端口');
+        port.enabled = args.enabled;
+        return;
+      }
+      case 'station_forget':
+        if (qa.stationBusy.includes(args.name) || qa.stationReserved.includes(args.name)) throw Error('端口正在使用');
+        delete qa.stationPorts[args.name];
+        return;
+      case 'station_batch_start':
+        qa.lastProduct = args.recipe;
+        qa.stationBatch = {
+          id: 'batch-qa', recipe: args.recipe, accepting: true, ready: false, message: '',
+          slots: Object.fromEntries(Array.from({ length: qa.batchCapacity }, (_, index) => [
+            '工位 ' + String(index + 1).padStart(2, '0'),
+            { binding: '', status: 'waiting', progress: null, detail: '' },
+          ])),
+        };
+        return qa.stationBatch.id;
+      case 'station_batch_expand':
+        for (let number = qa.batchCapacity + 1; qa.stationBatch && number <= args.slots; number++) {
+          qa.stationBatch.slots['工位 ' + String(number).padStart(2, '0')] =
+            { binding: '', status: 'waiting', progress: null, detail: '' };
+        }
+        qa.batchCapacity = Math.max(qa.batchCapacity, args.slots);
+        sessionStorage.qaBatchCapacity = String(qa.batchCapacity);
+        return;
+      case 'station_batch_reduce': {
+        if (qa.batchCapacity === args.slots) return;
+        if (qa.batchCapacity !== args.expectedSlots || args.slots < 1 || args.slots >= qa.batchCapacity)
+          throw Error('烧录位总数已变化，请重新确认数量');
+        const removed = Object.keys(qa.stationBatch?.slots ?? {}).filter(name => Number(name.split(' ')[1]) > args.slots);
+        if (removed.some(name => qa.stationBatch.slots[name].status !== 'waiting')) throw Error('末尾烧录位尚未空闲');
+        for (const name of removed) delete qa.stationBatch.slots[name];
+        qa.batchCapacity = args.slots;
+        sessionStorage.qaBatchCapacity = String(qa.batchCapacity);
+        return;
+      }
+      case 'station_batch_stop':
+        qa.stationBatch.accepting = false;
+        return;
+      case 'station_activity':
+        if (qa.activityReadError) throw Error('任务同步失败');
+        return { endpoint: qa.stationEndpoint, authorizedPorts: qa.grants ?? 0,
+          lastClient: qa.client ?? null, lastRejection: qa.rejection ?? null, jobs: qa.agentJobs };
+      case 'station_mcp':
+        qa.stationEndpoint = args.enable ? 'http://127.0.0.1:' + args.port + '/mcp' : null;
+        qa.stationToken = args.enable ? 'qa-test-token-' + args.port : null;
+        qa.stationLanEndpoint = qa.stationLanEnabled && args.enable
+          ? 'http://192.168.50.10:' + args.port + '/mcp' : null;
+        return;
+      case 'station_mcp_lan':
+        qa.stationLanEnabled = args.enabled;
+        sessionStorage.qaMcpLanEnabled = String(args.enabled);
+        qa.stationLanEndpoint = args.enabled && qa.stationEndpoint
+          ? qa.stationEndpoint.replace('127.0.0.1', '192.168.50.10') : null;
+        return;
+      case 'station_jobs': {
+        if (qa.stationHistoryError) throw Error('测试记录读取失败');
+        const filter = args.filter;
+        const keyword = filter.query?.trim().toLowerCase();
+        const rows = (qa.stationJobs ?? qa.agentJobs).filter(job =>
+          ['port', 'product', 'batch', 'status', 'id', 'actor'].every(key => !filter[key] || job[key] === filter[key]) &&
+          (!keyword || [job.port, job.product, job.batch, job.id, job.image].some(value => value?.toLowerCase().includes(keyword)))
+        );
+        return rows.slice(filter.offset ?? 0, (filter.offset ?? 0) + (filter.limit ?? 100));
+      }
       case 'imager_driver_info':
         return { platform: navigator.userAgent.includes('Windows') ? 'windows' : 'macos', ids: ['1f3a:efe8'] };
       case 'imager_install_driver':
@@ -47,6 +171,7 @@ mockIPC(
         return [
           {
             key: '8',
+            location: 'qa-usb-reader',
             name: qa.readerName || 'QA Reader',
             identity: 'fixture',
             sector: 512,
@@ -61,9 +186,15 @@ mockIPC(
             qa.finishCardWrite = resolve;
           });
         if (qa.failCardWrite) throw Error('读卡器连接中断，回读校验未完成');
+        if (args.card.location) {
+          recordSinglePort('location:' + args.card.location, 'USB 端口 ' + args.card.location, {
+            name: args.model + ' · TF / SD', model: args.model, medium: 'TF / SD', kind: 'card',
+            image: args.image.path, deviceId: null, options: {},
+          });
+        }
         return;
       case 'plugin:app|version':
-        return '0.1.0-rc.13';
+        return '0.1.0-rc.14';
       case 'get_system_proxy':
         return null;
       case 'plugin:updater|check':
@@ -113,6 +244,10 @@ mockIPC(
         qa.exportPending = true;
         return 'C:/qa/exported-record.json';
       case 'workbench_scan_flasher_devices':
+        if (qa.usbScanError) {
+          qa.usbScanErrors = (qa.usbScanErrors ?? 0) + 1;
+          throw qa.usbScanError;
+        }
         return qa.usb.filter((d) => d.flasherKind === args.kind);
       case 'imager_file_identity':
         if (args.path === qa.unreadableFile) throw Error('测试文件不可读取');
@@ -186,6 +321,7 @@ mockIPC(
           blockers: [],
         };
       case 'workbench_start_flash': {
+        qa.singleFlash = args.singlePort ? args : null;
         qa.tasks = [
           {
             taskId: 'qa-flash',
@@ -232,6 +368,7 @@ mockIPC(
       case 'auth_get_user':
         return null;
       case 'plugin:fs|mkdir':
+      case 'hotplug_start':
       case 'plugin:window|show':
         return;
       case 'efex_set_usb_backend':

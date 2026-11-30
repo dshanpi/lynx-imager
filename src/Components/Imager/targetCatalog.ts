@@ -1,6 +1,7 @@
 export const mediaNames = ['SPI NOR', 'SPI NAND', 'eMMC', 'SD'] as const;
 export type Medium = (typeof mediaNames)[number];
 export type TargetChoice = { model: string; medium: Medium; reader?: boolean };
+export const genericCardReader: TargetChoice = { model: '通用存储卡', medium: 'SD', reader: true };
 
 type Manufacturer = {
   id: string;
@@ -20,7 +21,7 @@ export const manufacturers: Manufacturer[] = [
     families: {
       T: 'T2 T3 T5 T7 T113 T153 T507 T517 T527',
       A: 'A10 A10s A13 A20 A23 A31 A31s A33 A40i A64 A80 A83T A100 A133 A523 A527',
-      V: 'V3 V3s V5 V316 V536 V831 V833 V851S V853',
+      V: 'V3 V3s V5 V316 V536 V831 V833 V851S V853 V861',
       H: 'H2+ H3 H5 H6 H8 H313 H616 H618 H700',
       F: 'F101 F1C100s F1C200s',
     },
@@ -96,12 +97,6 @@ export const profiles: Record<string, Profile | undefined> = {
     preset: 'rk3588',
     media: ['eMMC'],
     aliases: ['RK3588-EVB1', 'Rock 5B (RK3588)'],
-    routes: 'update.img / 整盘',
-  },
-  RK3588S: {
-    preset: 'rk3588s',
-    media: ['eMMC'],
-    aliases: ['LubanCat-4 (RK3588S)'],
     routes: 'update.img / 整盘',
   },
   'i.MX6ULL': {

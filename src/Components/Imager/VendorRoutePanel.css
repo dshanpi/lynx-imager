@@ -44,9 +44,7 @@
   line-height: 1.55;
 }
 .vendor-detail-heading,
-.vendor-file,
 .vendor-field,
-.vendor-check,
 .vendor-switch {
   display: flex;
   align-items: center;
@@ -87,10 +85,14 @@
 }
 .vendor-file {
   display: grid;
-  grid-template-columns: minmax(90px, 0.45fr) minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
   font-size: 13px;
-  border-top: 1px solid var(--v2-line);
-  padding-top: 8px;
+  padding: 19px 14px;
+  border: 1px dashed var(--color-control-border);
+  border-radius: 8px;
+  background: var(--color-subtle);
 }
 .vendor-file strong {
   overflow-wrap: anywhere;
@@ -105,10 +107,6 @@
 .vendor-field select {
   max-width: 100%;
   min-width: min(195px, 100%);
-}
-.vendor-check {
-  font-size: 14px;
-  line-height: 1.5;
 }
 .vendor-detail dl > div {
   display: grid;
@@ -133,27 +131,18 @@
 .vendor-detail [data-valid='false'] dd {
   color: var(--lynx-danger);
 }
-.vendor-file.vendor-image-slot {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 19px 14px;
-  border: 1px dashed var(--color-control-border);
-  border-radius: 8px;
-  background: var(--color-subtle);
+.vendor-file > svg {
+  color: var(--color-brand);
 }
-.vendor-image-slot > svg {
-  color: var(--color-primary);
-}
-.vendor-image-slot small,
-.vendor-image-slot strong {
+.vendor-file small,
+.vendor-file strong {
   display: block;
 }
-.vendor-image-slot small {
+.vendor-file small {
   color: var(--color-muted);
   margin-bottom: 4px;
 }
-.vendor-image-slot button {
+.vendor-file button {
   display: inline-flex;
   align-items: center;
   gap: 6px;

@@ -154,7 +154,7 @@
   border-bottom-color: var(--color-primary);
 }
 .v2-basic-shell .target-vendors button:hover {
-  color: var(--color-primary);
+  color: var(--color-brand);
 }
 .v2-basic-shell .target-workspace {
   display: grid;
@@ -348,7 +348,7 @@
 }
 .v2-basic-shell .target-media button[aria-pressed='true'] {
   border-color: var(--color-primary);
-  color: var(--color-primary);
+  color: var(--color-brand);
 }
 .v2-basic-shell .target-media button small {
   margin-top: 3px;
@@ -375,7 +375,7 @@
   --vc-panel: var(--color-surface);
   --vc-soft: var(--color-subtle);
   --vc-shade: var(--color-selected);
-  --vc-accent: var(--color-primary);
+  --vc-accent: var(--color-brand);
   --vc-tint: var(--color-selected);
 }
 .v2-basic-shell .image-desk-title h2,
@@ -394,7 +394,7 @@
   border-radius: 7px;
 }
 .v2-basic-shell .v2c-tabs button[aria-pressed='true'] {
-  color: var(--color-primary);
+  color: var(--color-brand);
   border-color: var(--color-primary);
   background: var(--color-selected);
 }
@@ -436,7 +436,7 @@
   --vi-border: var(--color-border);
   --vi-muted: var(--color-muted);
   --vi-ink: var(--color-text);
-  --vi-blue: var(--color-primary);
+  --vi-blue: var(--color-brand);
   --vi-green: var(--color-connected);
   --vi-soft-blue: var(--color-selected);
 }
@@ -450,9 +450,6 @@
 }
 .v2-basic-shell .v2w-region h2 {
   font-size: var(--font-title, 20px);
-}
-.v2-basic-shell .v2w-drawer {
-  border-radius: 14px;
 }
 .v2-basic-shell .v2w-region :is(.v2w-button, .v2w-primary) {
   min-height: 40px;

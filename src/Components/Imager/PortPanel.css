@@ -1,0 +1,347 @@
+.ports-workspace {
+  container-type: inline-size;
+}
+.ports-purpose {
+  margin: 7px 0 0;
+  color: var(--color-muted);
+  font: 400 14px/1.5 var(--font-ui);
+}
+.ports-overview {
+  display: grid;
+  gap: 16px;
+}
+.ports-list,
+.ports-editor {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container, 12px);
+  background: var(--color-surface);
+}
+.ports-list-head,
+.ports-editor-head {
+  padding: 14px 18px;
+}
+.ports-list-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  border-bottom: 1px solid var(--color-divider);
+}
+.ports-list-head h2,
+.ports-editor-head h2 {
+  margin: 0;
+  font: 650 18px/1.4 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.ports-list-head small {
+  margin-inline-start: 6px;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.studio-shell .ports-workspace :is(.ports-list, .ports-editor) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  border-radius: var(--radius-element, 8px);
+}
+.ports-workspace button > svg {
+  flex: none;
+}
+.ports-workspace button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.ports-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: clamp(28px, 6vw, 68px) 20px;
+  text-align: center;
+}
+.ports-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-element, 8px);
+  background: var(--color-selected);
+  color: var(--color-brand);
+}
+.ports-empty .ports-icon {
+  width: 46px;
+  height: 46px;
+  margin-block-end: 2px;
+}
+.ports-empty h3 {
+  margin: 0;
+  font: 650 19px/1.35 var(--font-ui);
+}
+.ports-empty p {
+  max-width: 46ch;
+  margin: 0 0 5px;
+  color: var(--color-muted);
+  font: 400 14px/1.6 var(--font-ui);
+}
+.ports-columns,
+.ports-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+}
+.ports-columns {
+  color: var(--color-muted);
+  background: var(--color-subtle);
+  font: 500 12px/1.4 var(--font-ui);
+}
+.ports-columns > :last-child,
+.port-row-actions {
+  min-width: 132px;
+}
+.ports-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ports-row {
+  min-height: 76px;
+  border-top: 1px solid var(--color-divider);
+  overflow-wrap: anywhere;
+}
+.port-identity,
+.port-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.port-identity > div,
+.port-current {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  gap: 4px;
+}
+.ports-row strong {
+  font: 620 14px/1.4 var(--font-ui);
+}
+.port-current small {
+  color: var(--color-muted);
+  font: 400 13px/1.4 var(--font-ui);
+}
+.port-state,
+.port-permissions span {
+  font: 500 12px/1.5 var(--font-ui);
+  color: var(--color-muted);
+}
+.port-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.port-state::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.port-state[data-state='enabled'] {
+  color: var(--color-connected);
+}
+.port-state:is([data-state='writing'], [data-state='reserved']) {
+  color: var(--color-warning);
+}
+.port-permissions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.port-permissions span {
+  border-radius: 5px;
+  padding: 2px 6px;
+  background: var(--color-subtle);
+}
+.port-permissions span[data-granted='true'] {
+  background: var(--color-selected);
+  color: var(--color-brand);
+}
+.ports-editor-head {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.ports-editor-head h2:focus {
+  outline: none;
+}
+.ports-editor-head p,
+.port-step-body p,
+.port-remove-confirm p {
+  margin: 0;
+  color: var(--color-muted);
+  font: 400 13px/1.55 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.port-form-step {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.8fr) minmax(0, 3fr);
+  align-items: start;
+  gap: 10px 22px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--color-divider);
+}
+.port-form-step h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: 620 14px/1.4 var(--font-ui);
+}
+.port-form-step h3 > span {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-selected);
+  color: var(--color-brand);
+  font: 650 12px/1 var(--font-mono);
+}
+.port-step-body {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  gap: 8px;
+}
+.port-field {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 360px);
+  align-items: center;
+  gap: 8px 10px;
+  width: 100%;
+  font-size: 13px;
+}
+.port-field :is(input, select),
+.port-scan select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-element, 8px);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: 400 13px var(--font-ui);
+}
+.port-recipe-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.port-recipe-preview svg {
+  flex: none;
+}
+.port-scan,
+.port-form-actions,
+.port-remove-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.port-scan {
+  max-width: 100%;
+  min-width: 0;
+}
+.port-step-body .port-inline-error {
+  color: var(--color-error);
+}
+.port-scan-error {
+  min-width: 0;
+}
+.port-scan-error details {
+  margin-top: 4px;
+  font: 400 13px/1.5 var(--font-ui);
+  color: var(--color-muted);
+}
+.port-access {
+  gap: 10px;
+}
+.port-access label {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+.port-access input[type='checkbox'] {
+  flex: none;
+  margin: 4px 0 0;
+}
+.port-access strong,
+.port-access small {
+  display: block;
+  font: 600 13px/1.45 var(--font-ui);
+}
+.port-access small {
+  margin-top: 2px;
+  color: var(--color-muted);
+  font-weight: 400;
+}
+.port-form-actions,
+.port-remove-confirm {
+  justify-content: flex-end;
+  padding: 12px 18px;
+  border-top: 1px solid var(--color-divider);
+}
+.port-form-actions > small {
+  margin-inline-end: auto;
+  color: var(--color-muted);
+  font: 400 12px/1.5 var(--font-ui);
+}
+.ports-editor .port-remove {
+  margin-inline-end: auto;
+  color: var(--color-error);
+}
+.port-remove-confirm {
+  background: var(--color-error-subtle);
+  border-radius: 0 0 var(--radius-container, 12px) var(--radius-container, 12px);
+}
+.port-remove-confirm > div {
+  flex: 1 1 240px;
+}
+.port-remove-confirm .port-remove {
+  margin-inline-end: 0;
+  border-color: var(--color-error);
+}
+@container (max-width: 620px) {
+  .ports-columns {
+    display: none;
+  }
+  .ports-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: 12px;
+  }
+  .port-row-actions {
+    min-width: 0;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .port-form-step {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 340px) {
+  .port-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .port-row-actions {
+    justify-content: flex-start;
+  }
+}

@@ -15,7 +15,7 @@ export interface VendorSelection {
   alt: string;
   address: string;
   targetKey: string;
-  eraseConfirmed: boolean;
+  uuuRecipe?: string;
 }
 type Options = NonNullable<WorkbenchCommandMap['workbench_start_flash']['args']['options']>;
 type Family = WorkbenchDevice['chipVendor'];
@@ -26,7 +26,7 @@ export const vendorRoutes: Partial<Record<Family, Array<{ route: VendorRoute; la
   ],
   nxp: [
     { route: 'nxp-uuu', label: 'UUU 脚本' },
-    { route: 'nxp-configured', label: '单板已保存配置' },
+    { route: 'nxp-configured', label: 'UUU 内置配方' },
   ],
   st: [
     { route: 'st-dfuse', label: 'DfuSe 容器' },
@@ -44,7 +44,6 @@ export function defaultVendorSelection(vendor: Family): VendorSelection {
     alt: '',
     address: '',
     targetKey: '',
-    eraseConfirmed: false,
   };
 }
 export function vendorNeedsLoader(route: VendorRoute) {
@@ -65,7 +64,8 @@ export const k230Media = [
 export function vendorFlashOptions(
   s: VendorSelection,
   loaderPath: string,
-  inspection?: VendorInspection | null
+  inspection?: VendorInspection | null,
+  confirmEmmcErase = false
 ): Options {
   const base: Options = {
     systemType: s.route === 'rk-emmc' ? 'mainline' : 'vendor',
@@ -81,7 +81,7 @@ export function vendorFlashOptions(
       verify: true,
       mode: 'full_erase',
       postFlashAction: 'reboot',
-      vendorSetup: { route: s.route, targetKey: s.targetKey, eraseConfirmed: s.eraseConfirmed },
+      vendorSetup: { route: s.route, targetKey: s.targetKey, eraseConfirmed: confirmEmmcErase },
     };
   if (s.route.startsWith('k230-'))
     return { ...base, vendorSetup: { route: s.route, medium: s.medium, targetKey: s.targetKey } };
@@ -95,6 +95,8 @@ export function vendorFlashOptions(
         address: s.route === 'st-raw' ? s.address.trim() : undefined,
       },
     };
+  if (s.route === 'nxp-configured' && s.uuuRecipe)
+    return { ...base, vendorSetup: { route: s.route, uuuRecipe: s.uuuRecipe } };
   return base;
 }
 const uuuRecipeMedium: Record<string, string> = {
@@ -128,11 +130,17 @@ export function vendorGate(
     (usb.flasherKind !== 'openrockcli' || !['loader', 'maskrom'].includes(usb.mode.toLowerCase()))
   )
     return '请选择处于 Loader 或 Maskrom 模式的 RK 设备';
-  if (s.route === 'rk-emmc' && (!s.eraseConfirmed || s.targetKey !== usb.key))
-    return '请确认覆盖此设备的整个 eMMC 用户区';
+  if (s.route === 'rk-emmc' && (!usb.key || s.targetKey !== usb.key))
+    return '请重新选择本次写入的 eMMC 设备';
   if (s.route.startsWith('nxp-') && usb.flasherKind !== 'uuu')
     return '请选择 UUU 检测到的 i.MX 目标';
-  if (s.route === 'nxp-configured' && profile) {
+  if (s.route === 'nxp-configured' && s.uuuRecipe) {
+    if (
+      !Object.prototype.hasOwnProperty.call(uuuRecipeMedium, s.uuuRecipe) ||
+      (targetMedium && uuuRecipeMedium[s.uuuRecipe] !== targetMedium)
+    )
+      return '请选择与目标介质匹配的 UUU 内置配方';
+  } else if (s.route === 'nxp-configured' && profile) {
     try {
       const a: unknown = JSON.parse(profile.flasherArgs || '[]');
       if (

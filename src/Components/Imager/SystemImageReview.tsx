@@ -489,7 +489,7 @@ export function SystemImageReview(props: V2SystemPickerProps) {
           {!!imagePath && (
             <div
               className={'imager-image-line' + (props.vendorControls ? ' vendor-file-tools' : '')}
-              ref={props.source === 'local' ? props.dropRef : undefined}
+              data-imager-drop={props.source === 'local' ? 'image' : undefined}
             >
               {!props.vendorControls && (
                 <>

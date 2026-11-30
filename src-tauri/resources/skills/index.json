@@ -31,6 +31,39 @@
       }
     },
     {
+      "name": "enter-flash-mode",
+      "version": "1.0.0",
+      "domain": "linux",
+      "systems": [
+        "linux",
+        "buildroot",
+        "tina",
+        "uboot",
+        "rt-thread",
+        "rom"
+      ],
+      "category": "firmware/download-mode",
+      "chipVendors": [
+        "rockchip",
+        "allwinner",
+        "nxp",
+        "st",
+        "kendryte"
+      ],
+      "requiredTools": [],
+      "description": "Identify the correct USB download mode for a LYNX target, decide whether its current UART console can enter that mode, and verify the bound USB device before flashing.",
+      "entryFile": "SKILL.md",
+      "sha256": "ba32bdaff2e27acb278751b3a088816afb4bd0607d6807280d93679877ed92bc",
+      "files": {
+        "SKILL.md": "ba32bdaff2e27acb278751b3a088816afb4bd0607d6807280d93679877ed92bc",
+        "references/allwinner.md": "9d3749b318758d7397a2b6295d2f12c6f98d1557cdb51ba9120edf61aff968eb",
+        "references/kendryte.md": "fee50d75b5110d785bb6c09a78ad9220eca54290760c3e114eef2533060346ca",
+        "references/nxp.md": "5ac85751e947d270631fc0bdcf7e1f252fce47d233d41cf82eda60a1d374e133",
+        "references/rockchip.md": "87672318ef1444ba57cdaeb4c183ca8f2b66f46d9772766c008b78f82bf70145",
+        "references/st.md": "aa7854437dd08426b37f49970314c16f284bc70b244593a77f884470c96d510e"
+      }
+    },
+    {
       "name": "linux-incident-triage",
       "version": "1.0.0",
       "domain": "linux",

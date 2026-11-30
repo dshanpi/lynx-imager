@@ -1,0 +1,470 @@
+[
+  {
+    "chip": "RK3576",
+    "vendor": "瑞芯微",
+    "products": [
+      {
+        "id": 13,
+        "name": "Dshanpi-A1-RK3576",
+        "label": "DshanPI-A1",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=953384132961"
+      },
+      {
+        "id": 58,
+        "name": "RK3576 树莓派CM5核心板",
+        "label": "RK3576 CM5",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1042381826193"
+      }
+    ]
+  },
+  {
+    "chip": "T113",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 30,
+        "name": "100ASK_T113s3 s4 PRO主板",
+        "label": "T113 PRO",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=731949856079&skuId=5242953391758"
+      },
+      {
+        "id": 14,
+        "name": "全志T113i-DevKit开发板",
+        "label": "T113i DevKit",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=795375482080&skuId=5552360921980"
+      },
+      {
+        "id": 84,
+        "name": "T113s3 核心板",
+        "label": "T113s3 核心板",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=731949856079&skuId=5242953391761"
+      },
+      {
+        "id": 70,
+        "name": "mCoreW-T113i 核心板",
+        "label": "mCoreW-T113i",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1059750151572"
+      },
+      {
+        "id": 61,
+        "name": "小米openvela开发套件T113S3",
+        "label": "openvela 套件",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=986865105043&skuId=6115148742842"
+      }
+    ]
+  },
+  {
+    "chip": "K230",
+    "vendor": "嘉楠",
+    "products": [
+      {
+        "id": 3,
+        "name": "DshanPI-CanMV_V2",
+        "label": "CanMV V2",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=817426448228"
+      },
+      {
+        "id": 65,
+        "name": "DshanPI-CanMV_V3",
+        "label": "CanMV V3",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=817426448228"
+      },
+      {
+        "id": 4,
+        "name": "DshanPI-K230_BTB_EVB",
+        "label": "K230 BTB EVB",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=969799976713"
+      },
+      {
+        "id": 20,
+        "name": "DshanPIxCANMV",
+        "label": "DshanPIxCANMV",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=817426448228&skuId=5926424190970"
+      },
+      {
+        "id": 60,
+        "name": "DshanPI-AIMaix",
+        "label": "DshanPI-AIMaix",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1055424033663&skuId=6260123042236"
+      },
+      {
+        "id": 63,
+        "name": "K230 BTB核心板",
+        "label": "K230 BTB",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1055405313701"
+      },
+      {
+        "id": 85,
+        "name": "MCore-K230-PSH 核心板",
+        "label": "mCore-K230",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=817426448228&skuId=6271180379616"
+      }
+    ]
+  },
+  {
+    "chip": "V861",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 62,
+        "name": "全志V861双核C907",
+        "label": "V861 双核",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1042386306103"
+      }
+    ]
+  },
+  {
+    "chip": "RK3568",
+    "vendor": "瑞芯微",
+    "products": [
+      {
+        "id": 34,
+        "name": "DshanPI-RK3568",
+        "label": "DshanPI-RK3568",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=862472411027"
+      }
+    ]
+  },
+  {
+    "chip": "RK3506",
+    "vendor": "瑞芯微",
+    "products": [
+      {
+        "id": 77,
+        "name": "RK3506 EVB 开发板",
+        "label": "RK3506 EVB",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=795498225937"
+      },
+      {
+        "id": 83,
+        "name": "RK3506G 核心板",
+        "label": "RK3506G 核心板",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=795498225937&skuId=6134159400667"
+      }
+    ]
+  },
+  {
+    "chip": "T153",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 69,
+        "name": "DshanPI OmniGate-T153 工业网关开发板",
+        "label": "OmniGate-T153",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1019027440562"
+      },
+      {
+        "id": 55,
+        "name": "mT153MX核心板",
+        "label": "mT153MX",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1019027440562"
+      },
+      {
+        "id": 72,
+        "name": "T153M3 / T153M4 核心板",
+        "label": "T153M3 / M4",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1074884573820"
+      }
+    ]
+  },
+  {
+    "chip": "V853",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 2,
+        "name": "DshanPI-AICT",
+        "label": "DshanPI-AICT",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=798635331177"
+      },
+      {
+        "id": 24,
+        "name": "V853-AICT",
+        "label": "V853-AICT",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=798635331177&skuId=5614103703923"
+      }
+    ]
+  },
+  {
+    "chip": "D1s",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 1,
+        "name": "DongshanPI-D1s",
+        "label": "DongshanPI-D1s",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=732144053088"
+      },
+      {
+        "id": 51,
+        "name": "全志D1s CVBS流媒体板",
+        "label": "D1s CVBS",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=765739143474"
+      }
+    ]
+  },
+  {
+    "chip": "STM32MP157",
+    "vendor": "意法半导体",
+    "products": [
+      {
+        "id": 23,
+        "name": "STM32MP157",
+        "label": "STM32MP157",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=821692416521"
+      }
+    ]
+  },
+  {
+    "chip": "i.MX 6ULL",
+    "vendor": "恩智浦",
+    "products": [
+      {
+        "id": 6,
+        "name": "100ASK_IMX6ULL_PRO",
+        "label": "i.MX 6ULL PRO",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=624976567583"
+      }
+    ]
+  },
+  {
+    "chip": "T527",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 39,
+        "name": "全志T527",
+        "label": "Avaota A1 T527",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=796901435546"
+      }
+    ]
+  },
+  {
+    "chip": "A527",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 82,
+        "name": "Avaota A1 A527 开发板",
+        "label": "Avaota A1 A527",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=796901435546&skuId=5786376139321"
+      }
+    ]
+  },
+  {
+    "chip": "V851S",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 5,
+        "name": "柚木PI-蜥蜴开发板",
+        "label": "柚木PI 蜥蜴",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=719657641009"
+      }
+    ]
+  },
+  {
+    "chip": "V851SE",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 49,
+        "name": "TinyVision主板",
+        "label": "TinyVision",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=831325227742"
+      }
+    ]
+  },
+  {
+    "chip": "V821",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 17,
+        "name": "全志V821 Pico单板",
+        "label": "V821 Pico",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=877983565899"
+      }
+    ]
+  },
+  {
+    "chip": "V881",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 74,
+        "name": "mCore-V881 核心板",
+        "label": "mCore-V881",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1093265934896"
+      }
+    ]
+  },
+  {
+    "chip": "R818",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 79,
+        "name": "DshanPI-ROSx R818 开发板",
+        "label": "DshanPI-ROSx",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=862469519329"
+      }
+    ]
+  },
+  {
+    "chip": "A133",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 37,
+        "name": "全志A133",
+        "label": "全志 A133",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=862469519329"
+      }
+    ]
+  },
+  {
+    "chip": "D1-H",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 43,
+        "name": "东山哪吒STU",
+        "label": "东山哪吒 STU",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=732275818500&skuId=5091130360267"
+      }
+    ]
+  },
+  {
+    "chip": "R128",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 47,
+        "name": "全志R128 RISC-V架构",
+        "label": "全志 R128",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=740484536561&skuId=5933135336147"
+      }
+    ]
+  },
+  {
+    "chip": "F101",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 76,
+        "name": "YuzukiNeko F101 Pico 开发板",
+        "label": "YuzukiNeko",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=740484536561"
+      }
+    ]
+  },
+  {
+    "chip": "H135",
+    "vendor": "全志",
+    "products": [
+      {
+        "id": 75,
+        "name": "DshanPI H135 HDMI 显示开发板",
+        "label": "H135 HDMI",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1093266734732"
+      }
+    ]
+  },
+  {
+    "chip": "K510",
+    "vendor": "嘉楠",
+    "products": [
+      {
+        "id": 50,
+        "name": "嘉楠K510开发板K210升级版",
+        "label": "K510 开发板",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=732432791579"
+      }
+    ]
+  },
+  {
+    "chip": "STM32F103",
+    "vendor": "意法半导体",
+    "products": [
+      {
+        "id": 7,
+        "name": "HAL-RTOS瑞士军刀",
+        "label": "HAL-RTOS 瑞士军刀",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=732277222329"
+      }
+    ]
+  },
+  {
+    "chip": "STM32F407",
+    "vendor": "意法半导体",
+    "products": [
+      {
+        "id": 36,
+        "name": "STM32F407最小系统板",
+        "label": "STM32F407",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=830932718380"
+      }
+    ]
+  },
+  {
+    "chip": "STM32H750",
+    "vendor": "意法半导体",
+    "products": [
+      {
+        "id": 71,
+        "name": "STM32H750 开发板",
+        "label": "STM32H750",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1060550298859"
+      }
+    ]
+  },
+  {
+    "chip": "RA6M5",
+    "vendor": "瑞萨电子",
+    "products": [
+      {
+        "id": 11,
+        "name": "DShanMCU-RA6M5",
+        "label": "DShanMCU-RA6M5",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=732272298976"
+      }
+    ]
+  },
+  {
+    "chip": "RA8T2",
+    "vendor": "瑞萨电子",
+    "products": [
+      {
+        "id": 73,
+        "name": "DshanMCU-RA8T2 核心板",
+        "label": "DshanMCU-RA8T2",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1092360343037"
+      }
+    ]
+  },
+  {
+    "chip": "HPM6E",
+    "vendor": "先楫半导体",
+    "products": [
+      {
+        "id": 38,
+        "name": "先楫HPM6E",
+        "label": "先楫 HPM6E",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1010679341475&skuId=6010845508017"
+      }
+    ]
+  },
+  {
+    "chip": "AX8850",
+    "vendor": "爱芯元智",
+    "products": [
+      {
+        "id": 68,
+        "name": "AX8850 M.2 算力卡",
+        "label": "AX8850 M.2",
+        "shopUrl": "https://detail.tmall.com/item.htm?id=1081943918327"
+      }
+    ]
+  }
+]

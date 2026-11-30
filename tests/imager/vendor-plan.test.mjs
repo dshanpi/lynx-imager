@@ -51,15 +51,15 @@ test('RK raw requires target-specific erasure confirmation; update uses its own 
   const s = {
     ...defaultVendorSelection('rockchip'),
     route: 'rk-emmc',
-    eraseConfirmed: true,
     targetKey: '2:3.1',
   };
   const u = dev('openrockcli', 'maskrom');
   assert.equal(vendorGate(s, inspect(s.route), u, 'target'), '');
-  assert.ok(vendorGate({ ...s, eraseConfirmed: false }, inspect(s.route), u, 'target'));
+  assert.ok(vendorGate({ ...s, targetKey: '' }, inspect(s.route), u, 'target'));
   assert.ok(vendorGate(s, inspect(s.route), { ...u, key: '2:3.2' }, 'target'));
   assert.ok(vendorGate(s, inspect(s.route), { ...u, mode: 'adb' }, 'target'));
-  const opts = vendorFlashOptions(s, '/rk-loader.bin');
+  assert.equal(vendorFlashOptions(s, '/rk-loader.bin').vendorSetup.eraseConfirmed, false);
+  const opts = vendorFlashOptions(s, '/rk-loader.bin', inspect(s.route), true);
   assert.equal(opts.mainlineRoute, 'rockchip_raw_emmc');
   assert.equal(opts.verify, true);
   assert.deepEqual(opts.vendorSetup, {

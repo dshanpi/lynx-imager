@@ -39,6 +39,7 @@ export interface AppSettings {
   themeIdLight: string;
   /** Version of one-time theme preference migrations */
   themeStyleMigrationVersion: number;
+  firstLaunchComplete: boolean;
   /** Local loopback port for the MCP hardware gateway */
   aiGatewayPort: number;
   /** Remote development host reached through SSH */
@@ -85,6 +86,7 @@ function getDefaultSettings(): AppSettings {
     themeIdDark: 'lynx-dark',
     themeIdLight: 'lynx-light',
     themeStyleMigrationVersion: 1,
+    firstLaunchComplete: false,
     aiGatewayPort: 8765,
     aiRemoteHost: '',
     aiRemoteSshPort: 22,
@@ -146,7 +148,10 @@ function migrateSettings(parsed: Record<string, unknown>): AppSettings {
   }
   const themeStyleMigrationVersion =
     typeof parsed.themeStyleMigrationVersion === 'number' ? parsed.themeStyleMigrationVersion : 0;
-  if (themeStyleMigrationVersion < 1 && parsed.themeIdDark === 'openix-dark') {
+  if (
+    parsed.themeIdDark === 'graphite-dark' ||
+    (themeStyleMigrationVersion < 1 && parsed.themeIdDark === 'openix-dark')
+  ) {
     parsed.themeIdDark = 'lynx-dark';
   }
   if (parsed.themeIdLight === 'catppuccin-light') {
@@ -156,6 +161,8 @@ function migrateSettings(parsed: Record<string, unknown>): AppSettings {
     parsed.themeIdLight = 'lynx-light';
   }
   parsed.themeStyleMigrationVersion = 1;
+  // Existing installations have already reached the workbench.
+  parsed.firstLaunchComplete = parsed.firstLaunchComplete !== false;
   const defaults = getDefaultSettings();
   const merged: AppSettings = { ...defaults, ...parsed } as AppSettings;
   return merged;
@@ -201,7 +208,9 @@ export async function loadSettings(): Promise<AppSettings> {
     const parsed = JSON.parse(content) as Record<string, unknown>;
     const hadLegacyAiSecret = Object.prototype.hasOwnProperty.call(parsed, 'ai');
     const hadLegacyThemeSchema = parsed.themeStyleMigrationVersion !== 1;
-    const hadLegacyOpenixTheme =
+    const hadLegacyThemeId =
+      parsed.themeId === 'graphite-dark' ||
+      parsed.themeIdDark === 'graphite-dark' ||
       parsed.themeId === 'openix-dark' ||
       parsed.themeIdDark === 'openix-dark' ||
       parsed.themeId === 'openix-light' ||
@@ -211,7 +220,7 @@ export async function loadSettings(): Promise<AppSettings> {
     // v0.3 credentials live exclusively in the OS keyring. Rewrite the file
     // immediately so a legacy plaintext API key does not remain on disk until
     // the user happens to save another setting.
-    if (hadLegacyAiSecret || hadLegacyOpenixTheme || hadLegacyThemeSchema) {
+    if (hadLegacyAiSecret || hadLegacyThemeId || hadLegacyThemeSchema) {
       await writeTextFile(`${SETTINGS_DIR}/${SETTINGS_FILE}`, JSON.stringify(settings, null, 2), {
         baseDir: BaseDirectory.Home,
       });
@@ -223,7 +232,7 @@ export async function loadSettings(): Promise<AppSettings> {
     return settings;
   } catch (error) {
     console.error(`Failed to load settings file ${SETTINGS_FILE}, using default settings:`, error);
-    return { ...getDefaultSettings() };
+    return { ...getDefaultSettings(), firstLaunchComplete: true };
   }
 }
 

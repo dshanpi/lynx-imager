@@ -1,13 +1,28 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
+import { motion, useReducedMotion } from 'framer-motion';
 import { LynxIcon } from './CoreUI/LynxIcon/LynxIcon';
 import { Popup } from './CoreUI';
-import { WorkbenchPage } from './Components/Workbench';
-import { ImagerAIWorkspace } from './Components/Imager/ImagerAIWorkspace';
+import { StationPanel } from './Components/Imager/StationPanel';
 import { TaskRecords } from './Components/Imager/TaskRecords';
+import { StudioHeader } from './Components/Imager/StudioHeader';
+import { useCustomWindow, WindowControls } from './Components/Imager/WindowControls';
+import { FlashHome } from './Components/Imager/FlashHome';
+import { FirstLaunchIntro } from './Components/Imager/FirstLaunchIntro';
+import { defaultMcpPort } from './Components/Imager/mcpConnection';
+import {
+  platformId,
+  mergeSingleTargets,
+  readSingleTargets,
+  readSavedPlatforms,
+  writeSingleTargets,
+  writeSavedPlatforms,
+  type FlashPlatform,
+} from './Components/Imager/imagerHistory';
+import { jobLabel, jobPercent, useStationActivity } from './Components/Imager/useStationActivity';
 import { ImagerPage } from './Components/Imager/ImagerPage';
 import { useAppVersion } from './Hooks/useAppVersion';
-import { Settings, loadSettings } from './Settings';
+import { Settings, loadSettings, saveSettings, type AppSettings } from './Settings';
 import { authService, AuthUserInfo } from './Services';
 import { efexService } from './Services';
 import { ThemeProvider, useTheme, ThemeMode } from './Themes';
@@ -25,16 +40,44 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { scheduleAutomaticUpdateCheck } from './Services/AutoUpdater';
 import { installDiagnosticReporter } from './Services/DiagnosticReporter';
 import { invokeCommand, subscribeEvent } from './Platform/IPC';
+import type { RecentSingleTarget } from './Platform/IPC/contracts/Station';
+import { formatErrorMessage } from './Utils';
 import './Components/Imager/ImagerShell.css';
 import './Components/Imager/FlashLight.css';
+import './Components/Imager/LinearWorkspace.css';
+import '@astryxdesign/theme-matcha/theme.css';
+import '@astryxdesign/theme-matcha/fonts.css';
+import './Components/Imager/ImagerStudio.css';
+import './Components/Imager/LynxAppearance.css';
+import './Components/Imager/ImagerMotion.css';
 
-type Workspace = 'basic' | 'advanced' | 'ai';
-type WorkspaceStatus = { target: string; task: string };
-const workspaceNames: Record<Workspace, string> = {
-  basic: '烧录系统',
-  advanced: '高级功能',
-  ai: '连接 AI',
+type Workspace = 'home' | 'single' | 'batch' | 'history' | 'ports' | 'ai';
+const workspaceNames = {
+  home: '工作台概览',
+  single: '单台烧录',
+  batch: '批量烧录',
+  history: '烧录记录',
+  ports: '端口管理',
+  ai: 'MCP 接口',
 };
+const navigation = [
+  {
+    label: '烧录系统',
+    pages: [
+      ['home', 'workbench'],
+      ['single', 'task'],
+      ['batch', 'list'],
+      ['history', 'history'],
+    ],
+  },
+  {
+    label: '连接',
+    pages: [
+      ['ports', 'plug'],
+      ['ai', 'agent'],
+    ],
+  },
+] as const;
 
 /**
  * Shows the application window.
@@ -58,71 +101,122 @@ async function showAppWindow() {
  * Manages state for:
  * - Active tool selection
  * - Sidebar collapse state
- * - Working/flashing state (locks sidebar)
+ * - Working/flashing state (preserved across workspace navigation)
  * - Settings visibility
  */
 const AppContent: React.FC = () => {
-  const { setThemeMode, isDark, currentThemeId, currentColors } = useTheme();
+  const appWindow = useCustomWindow();
+  const { setThemeMode, isDark, currentColors } = useTheme();
+  const reducedMotion = useReducedMotion();
   const version = useAppVersion();
-  const [activeTool, setActiveTool] = useState<Workspace>('basic');
-  const [visited, setVisited] = useState<Workspace[]>(['basic']);
-  const [flashTarget, setFlashTarget] = useState<{ deviceId: number; sequence: number }>();
+  const [page, setPage] = useState<Workspace>('home');
+  const [quick, setQuick] = useState(false);
+  const [platforms, setPlatforms] = useState(readSavedPlatforms);
+  const [singleTargets, setSingleTargets] = useState(readSingleTargets);
+  const onSingleFlash = useCallback((target: RecentSingleTarget) => {
+    setSingleTargets((current) => mergeSingleTargets([target, ...current]));
+  }, []);
+  const [addingPlatform, setAddingPlatform] = useState(false);
+  const [wizardBusy, setWizardBusy] = useState(false);
+  const [launch, setLaunch] = useState<{ platform: FlashPlatform | null; id: number }>({
+    platform: null,
+    id: 0,
+  });
+  useEffect(() => writeSavedPlatforms(platforms), [platforms]);
+  useEffect(() => writeSingleTargets(singleTargets), [singleTargets]);
+  const [historyActor, setHistoryActor] = useState('');
+  const [mcpPort, setMcpPort] = useState(defaultMcpPort);
+  const activity = useStationActivity();
+  const live = activity.data?.jobs.filter((j) => j.finished === null) ?? [];
+  const current = live[0];
+  const percent = current ? jobPercent(current) : null;
+  const activeLabel = current
+    ? [
+        'MCP',
+        current.port,
+        jobLabel(current) + (percent !== null ? ' ' + percent + '%' : ''),
+        live.length > 1 ? '共 ' + live.length + ' 项' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+  function navigate(next: Workspace) {
+    if (addingPlatform && next !== 'single') {
+      setAddingPlatform(false);
+      setLaunch(({ id }) => ({ platform: null, id: id + 1 }));
+    }
+    setPage(next);
+    if (next === 'single') setQuick(false);
+    if (next === 'history') setHistoryActor('');
+  }
+  function savePlatform(platform: FlashPlatform) {
+    const id = platformId(platform);
+    const exists = platforms.items.some((item) => platformId(item) === id);
+    if (!exists && platforms.items.length >= platforms.capacity) return false;
+    if (!exists) {
+      setPlatforms((current) => {
+        if (
+          current.items.length >= current.capacity ||
+          current.items.some((item) => platformId(item) === id)
+        ) {
+          return current;
+        }
+        return { ...current, items: [platform, ...current.items] };
+      });
+    }
+    if (addingPlatform) navigate('home');
+    return true;
+  }
+  function changePlatformCapacity(capacity: number) {
+    setPlatforms((current) => {
+      if (
+        capacity === current.capacity ||
+        !Number.isSafeInteger(capacity) ||
+        capacity < Math.max(1, current.items.length)
+      ) {
+        return current;
+      }
+      return { ...current, capacity };
+    });
+  }
+  function openFilteredHistory(actor: 'agent' | 'factory') {
+    navigate('history');
+    setHistoryActor(actor);
+  }
+  function openMcp() {
+    navigate('ai');
+    if (current)
+      requestAnimationFrame(() => {
+        document.getElementById('mcp-activity-title')?.scrollIntoView({ block: 'start' });
+      });
+  }
   const [recordsOpen, setRecordsOpen] = useState(false);
-  const [statuses, setStatuses] = useState<Partial<Record<Workspace, WorkspaceStatus>>>({});
-  const rememberStatus = useCallback((workspace: Workspace, next: WorkspaceStatus) => {
-    setStatuses((old) =>
-      old[workspace]?.target === next.target && old[workspace]?.task === next.task
-        ? old
-        : { ...old, [workspace]: next }
-    );
-  }, []);
-  const basicStatus = useCallback(
-    (s: WorkspaceStatus) => rememberStatus('basic', s),
-    [rememberStatus]
-  );
-  const advancedStatus = useCallback(
-    (s: WorkspaceStatus) => rememberStatus('advanced', s),
-    [rememberStatus]
-  );
-  const aiStatus = useCallback((s: WorkspaceStatus) => rememberStatus('ai', s), [rememberStatus]);
-  const activate = useCallback((key: Workspace) => {
-    setVisited((keys) => (keys.includes(key) ? keys : [...keys, key]));
-    setActiveTool(key);
-  }, []);
-  const openFlash = useCallback(
-    (deviceId: number) => {
-      setFlashTarget((old) => ({ deviceId, sequence: (old?.sequence ?? 0) + 1 }));
-      activate('advanced');
-    },
-    [activate]
-  );
   const openRecords = useCallback(() => setRecordsOpen(true), []);
   const settingsTrigger = useRef<HTMLElement | null>(null);
-  const displayedStatus = statuses[activeTool];
-  const alternateStyle = currentThemeId.startsWith('lynx-')
-    ? undefined
-    : ({
-        '--color-background': currentColors.base,
-        '--color-surface': currentColors.mantle,
-        '--color-sidebar': currentColors.mantle,
-        '--color-subtle': currentColors.crust,
-        '--color-text': currentColors.text,
-        '--color-muted': currentColors.subtext0,
-        '--color-brand': currentColors.accent,
-        '--color-primary': currentColors.accent,
-        '--color-on-primary': currentColors.accentText,
-        '--color-selected': currentColors.interactiveActive,
-        '--color-selection-line': currentColors.accent,
-        '--color-focus': currentColors.accent,
-        '--color-border': currentColors.border,
-        '--color-divider': currentColors.surface1,
-        '--color-control-border': currentColors.overlay1,
-        '--color-connected': currentColors.success,
-        '--color-error': currentColors.error,
-        '--color-warning': currentColors.warning,
-        '--color-chart-cpu': currentColors.accent,
-        '--color-chart-memory': currentColors.subtext0,
-      } as React.CSSProperties);
+  const workspaceStyle = {
+    '--color-background': currentColors.base,
+    '--color-surface': currentColors.mantle,
+    '--color-sidebar': currentColors.mantle,
+    '--color-subtle': currentColors.crust,
+    '--color-text': currentColors.text,
+    '--color-muted': currentColors.subtext0,
+    '--color-brand': currentColors.accentInk ?? currentColors.accent,
+    '--color-primary': currentColors.accent,
+    '--color-on-primary': currentColors.accentText,
+    '--color-selected': currentColors.interactiveActive,
+    '--color-selection-line': currentColors.accent,
+    '--color-focus': currentColors.accentInk ?? currentColors.accent,
+    '--color-border': currentColors.border,
+    '--color-divider': currentColors.surface1,
+    '--color-control-border': currentColors.overlay1,
+    '--color-connected': currentColors.success,
+    '--color-error': currentColors.error,
+    '--color-warning': currentColors.warning,
+    '--flash-progress': currentColors.flashProgress ?? currentColors.accent,
+    '--flash-progress-text': currentColors.flashProgressText ?? currentColors.accent,
+    '--color-chart-cpu': currentColors.accent,
+    '--color-chart-memory': currentColors.subtext0,
+  } as React.CSSProperties;
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [hardwareBlockMessage, setHardwareBlockMessage] = useState('');
   // 当前登录用户（null 表示未登录）。登录结果经 auth-login-result 事件回传。
@@ -257,97 +351,215 @@ const AppContent: React.FC = () => {
     setSettingsVisible(false);
     requestAnimationFrame(() => settingsTrigger.current?.focus());
   }, []);
-  const shared = { onOpenSettings: handleSettingsClick, onOpenRecords: openRecords };
-  return (
-    <div className="imager-themed" data-theme={isDark ? 'dark' : 'light'} style={alternateStyle}>
-      <div
-        className={activeTool === 'basic' ? 'imager-app-shell v2-basic-shell' : 'imager-app-shell'}
-        inert={settingsVisible || undefined}
+  function openWizard() {
+    setQuick(false);
+    setPage('single');
+  }
+  async function switchAppearance() {
+    const mode = isDark ? 'light' : 'dark';
+    try {
+      await saveSettings({ ...(await loadSettings()), themeMode: mode });
+      setThemeMode(mode);
+    } catch (e) {
+      setHardwareBlockMessage(String(e));
+    }
+  }
+  const wizardVisible = page === 'single' && !quick;
+  const windowControls = appWindow && (
+    <WindowControls
+      appWindow={appWindow}
+      onError={(error) => setHardwareBlockMessage('窗口操作失败。' + formatErrorMessage(error))}
+    />
+  );
+  function goToWorkspace(key: Workspace) {
+    if (key === 'ai') openMcp();
+    else navigate(key);
+  }
+  function renderHeader(settings?: { onClose: () => void; saving: boolean }) {
+    return (
+      <StudioHeader
+        windowControls={windowControls}
+        settingsOpen={!!settings}
+        disabled={settings?.saving}
+        onSettings={settings?.onClose ?? handleSettingsClick}
       >
-        <header className="imager-app-header" aria-label="应用导航">
-          <div className="imager-brand">
-            <svg aria-hidden="true" viewBox="0 0 25 25">
-              <path fill="currentColor" d="M5 3h7L8.8 16.5H22l-1.3 5.5H.5z" />
-              <path fill="currentColor" opacity=".45" d="M14.4 3h5l-1.5 6.5h-5z" />
-            </svg>
-            <strong>LYNX Imager</strong>
-            <small>v{version}</small>
-          </div>
-          <nav className="imager-app-tabs" aria-label="工作区">
-            {(Object.keys(workspaceNames) as Workspace[]).map((key) => (
-              <button
-                key={key}
-                type="button"
-                aria-current={activeTool === key ? 'page' : undefined}
-                className={activeTool === key ? 'is-active' : ''}
-                onClick={() => activate(key)}
-              >
-                {workspaceNames[key]}
-              </button>
-            ))}
-          </nav>
-          <div className="imager-app-actions">
-            <button type="button" aria-label="任务记录" onClick={openRecords}>
-              <LynxIcon name="history" size={16} />
-              任务记录
-            </button>
+        {navigation.flatMap((group) =>
+          group.pages.map(([key, icon]) => (
             <button
-              type="button"
-              onClick={() =>
-                void openUrl('https://github.com/dshanpi/lynx-imager').catch((e) =>
-                  setHardwareBlockMessage(String(e))
-                )
-              }
+              key={key}
+              aria-label={workspaceNames[key]}
+              aria-current={!settings && key === page ? 'page' : undefined}
+              disabled={settings?.saving}
+              onClick={() => {
+                settings?.onClose();
+                goToWorkspace(key);
+              }}
             >
-              <LynxIcon name="info" size={16} />
-              使用帮助
+              <LynxIcon name={icon} size={20} />
+              <span>{workspaceNames[key]}</span>
+              {key === 'ai' && live.length > 0 && <b className="nav-count">{live.length}</b>}
             </button>
-            <button type="button" aria-label="设置" onClick={handleSettingsClick}>
-              <LynxIcon name="settings" size={16} />
-              设置
-            </button>
-          </div>
-        </header>
-        <main className="imager-app-main">
-          <div className="imager-screen" hidden={activeTool !== 'basic'}>
-            <ImagerPage
-              active={activeTool === 'basic'}
-              {...shared}
-              onStatusChange={basicStatus}
-              onOpenAdvancedWorkbench={() => activate('advanced')}
-            />
-          </div>
-          {visited.includes('advanced') && (
-            <div className="imager-screen" hidden={activeTool !== 'advanced'}>
-              <WorkbenchPage
-                {...shared}
-                flashTarget={flashTarget}
-                onStatusChange={advancedStatus}
-                isActive={activeTool === 'advanced'}
+          ))
+        )}
+        <button
+          disabled={settings?.saving}
+          onClick={() => {
+            settings?.onClose();
+            void switchAppearance();
+          }}
+        >
+          <LynxIcon name="desktop" size={20} />
+          {isDark ? '切换浅色' : '切换深色'}
+        </button>
+        <button
+          onClick={() => {
+            void openUrl('https://github.com/dshanpi/lynx-imager').catch((e) =>
+              setHardwareBlockMessage(String(e))
+            );
+          }}
+        >
+          <LynxIcon name="book" size={20} />
+          使用帮助
+        </button>
+      </StudioHeader>
+    );
+  }
+  const mcpStatus = activity.error
+    ? 'MCP 状态未知'
+    : current
+      ? activeLabel
+      : activity.data?.endpoint
+        ? 'MCP 监听中'
+        : 'MCP 接口';
+  return (
+    <div
+      className="imager-themed linear-themed imager-studio"
+      data-astryx-theme="matcha"
+      data-theme={isDark ? 'dark' : 'light'}
+      style={workspaceStyle}
+    >
+      <div
+        className="imager-app-shell v2-basic-shell linear-shell studio-shell"
+        inert={settingsVisible || undefined}
+        aria-hidden={settingsVisible || undefined}
+      >
+        {renderHeader()}
+        <main className="imager-app-main studio-main">
+          <div className="station-spread">
+            <aside className="studio-rail">
+              <nav className="workspace-nav" aria-label="工作台导航">
+                {navigation.map((group) => (
+                  <div className="workspace-group" key={group.label}>
+                    <h2>{group.label}</h2>
+                    {group.pages.map(([key, icon]) => (
+                      <button
+                        key={key}
+                        aria-current={key === page ? 'page' : undefined}
+                        onClick={() => goToWorkspace(key)}
+                        title={key === 'ai' ? mcpStatus : undefined}
+                      >
+                        {key === page && (
+                          // Motion Prompt #1-022 · MIT License (c) 2026 Shohei Ohtaki · https://showheyohtaki.github.io/motion-prompt/#060
+                          <motion.span
+                            className="workspace-selection"
+                            aria-hidden="true"
+                            layoutId={reducedMotion ? undefined : 'workbench-page-selection'}
+                            transition={{ layout: { duration: 0.25, ease: [0.65, 0, 0.35, 1] } }}
+                          />
+                        )}
+                        <span className="workspace-icon" aria-hidden="true">
+                          <LynxIcon name={icon} size={24} filled={key === page} />
+                        </span>
+                        <span className="workspace-label">{workspaceNames[key]}</span>
+                        {key === 'ai' && live.length > 0 && (
+                          <b className="nav-count">{live.length}</b>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </nav>
+              <small className="studio-version">LYNX Imager · v{version}</small>
+            </aside>
+            {/* Keep the wizard mounted so workspace navigation preserves its current step and task. */}
+            <div className="imager-screen" hidden={!wizardVisible}>
+              <ImagerPage
+                key={launch.id}
+                initialPlatform={launch.platform}
+                platformOnly={addingPlatform}
+                onSavePlatform={savePlatform}
+                onCancelPlatform={() => navigate('home')}
+                onBusyChange={setWizardBusy}
+                onSingleFlash={onSingleFlash}
+                active={wizardVisible}
+                onOpenQuick={() => setQuick(true)}
+                onOpenPorts={() => setPage('ports')}
+                onOpenRecords={openRecords}
               />
             </div>
-          )}
-          {visited.includes('ai') && (
-            <div className="imager-screen" hidden={activeTool !== 'ai'}>
-              <ImagerAIWorkspace
-                {...shared}
-                onOpenFlash={openFlash}
-                onStatusChange={aiStatus}
-                isActive={activeTool === 'ai'}
+            {page === 'home' && (
+              <FlashHome
+                platforms={platforms}
+                wizardBusy={wizardBusy}
+                onOpenPlatform={(platform) => {
+                  if (wizardBusy) return;
+                  setLaunch(({ id }) => ({ platform, id: id + 1 }));
+                  openWizard();
+                }}
+                onAddPlatform={() => {
+                  if (wizardBusy || platforms.items.length >= platforms.capacity) return;
+                  setLaunch(({ id }) => ({ platform: null, id: id + 1 }));
+                  setAddingPlatform(true);
+                  openWizard();
+                }}
+                onRemovePlatforms={(ids) => {
+                  const removed = new Set(ids);
+                  setPlatforms((current) => ({
+                    ...current,
+                    items: current.items.filter((item) => !removed.has(platformId(item))),
+                  }));
+                }}
+                onChangePlatformCapacity={changePlatformCapacity}
+                onManual={openWizard}
+                onOpenMcp={openMcp}
+                onQuick={() => {
+                  setPage('single');
+                  setQuick(true);
+                }}
               />
-            </div>
-          )}
+            )}
+            {page !== 'home' && !wizardVisible && (
+              <StationPanel
+                key={page}
+                mode={page === 'single' ? 'quick' : page}
+                onOpenPorts={() => setPage('ports')}
+                onOpenWizard={openWizard}
+                onOpenRecords={openRecords}
+                onOpenHistory={() => {
+                  if (page === 'batch' || page === 'ai')
+                    openFilteredHistory(page === 'batch' ? 'factory' : 'agent');
+                  else navigate('history');
+                }}
+                initialActor={historyActor}
+                activity={activity}
+                mcpPort={mcpPort}
+                onMcpPortChange={setMcpPort}
+              />
+            )}
+          </div>
         </main>
-        <footer className="imager-app-status">
-          <LynxIcon name="board" size={16} />
-          <span>{displayedStatus?.target || workspaceNames[activeTool]}</span>
-          {displayedStatus?.task && <span>{displayedStatus.task}</span>}
-        </footer>
       </div>
+      {activity.notice && (page !== 'ai' || settingsVisible) && (
+        <div className="mcp-notice" role="status">
+          <LynxIcon name="agent" size={20} />
+          <span>{activity.notice}</span>
+        </div>
+      )}
       {recordsOpen && <TaskRecords onClose={() => setRecordsOpen(false)} />}
       {settingsVisible && (
         <Settings
           visible
+          renderHeader={renderHeader}
           authenticated={Boolean(authUser)}
           onAuthExpired={clearExpiredAuthentication}
           onClose={closeSettings}
@@ -378,6 +590,7 @@ interface InitialSettings {
   themeIdDark: string;
   /** Light theme identifier */
   themeIdLight: string;
+  firstLaunch?: AppSettings;
 }
 
 const FALLBACK_INITIAL_SETTINGS: InitialSettings = {
@@ -395,6 +608,7 @@ const FALLBACK_INITIAL_SETTINGS: InitialSettings = {
  */
 const App: React.FC = () => {
   const [initialSettings, setInitialSettings] = useState<InitialSettings | null>(null);
+  const settingsRequest = useRef<Promise<AppSettings> | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -405,14 +619,16 @@ const App: React.FC = () => {
     void showAppWindow().catch((error) =>
       console.error('Failed to show application window:', error)
     );
-    void loadSettings()
+    settingsRequest.current ??= loadSettings();
+    void settingsRequest.current
       .then((settings) => {
         if (!active) return;
-        setInitialSettings({
+        setInitialSettings((current) => ({
           themeMode: settings.themeMode || FALLBACK_INITIAL_SETTINGS.themeMode,
           themeIdDark: settings.themeIdDark || FALLBACK_INITIAL_SETTINGS.themeIdDark,
           themeIdLight: settings.themeIdLight || FALLBACK_INITIAL_SETTINGS.themeIdLight,
-        });
+          firstLaunch: !current && !settings.firstLaunchComplete ? settings : undefined,
+        }));
       })
       .catch((error) => {
         console.error('Failed to initialize application settings:', error);
@@ -436,6 +652,14 @@ const App: React.FC = () => {
     );
   }
 
+  const { firstLaunch } = initialSettings;
+  function finishFirstLaunch(settings: AppSettings) {
+    void saveSettings({ ...settings, firstLaunchComplete: true }).catch((error) =>
+      console.error('Failed to save first-launch completion:', error)
+    );
+    setInitialSettings((current) => (current ? { ...current, firstLaunch: undefined } : current));
+  }
+
   return (
     <ThemeProvider
       key={`${initialSettings.themeMode}-${initialSettings.themeIdDark}-${initialSettings.themeIdLight}`}
@@ -443,7 +667,11 @@ const App: React.FC = () => {
       initialThemeIdDark={initialSettings.themeIdDark}
       initialThemeIdLight={initialSettings.themeIdLight}
     >
-      <AppContent />
+      {firstLaunch ? (
+        <FirstLaunchIntro onContinue={() => finishFirstLaunch(firstLaunch)} />
+      ) : (
+        <AppContent />
+      )}
     </ThemeProvider>
   );
 };

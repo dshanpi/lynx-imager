@@ -298,7 +298,7 @@ export default function FirmwareLifecyclePanel({
               <summary>
                 <LynxIcon name="warning" size={16} /> 板型与硬件配置尚未核对 · 点击核对
               </summary>
-              <ProfileForm board={board} onSaved={refresh} />
+              <FirmwareProfileForm resolveId={async () => board.id!} onSaved={refresh} />
             </details>
           )}
           <div className="fw-two-columns">
@@ -592,7 +592,13 @@ export default function FirmwareLifecyclePanel({
   );
 }
 
-function ProfileForm({ board, onSaved }: { board: WorkbenchDevice; onSaved: () => Promise<void> }) {
+export function FirmwareProfileForm({
+  resolveId,
+  onSaved,
+}: {
+  resolveId: () => Promise<number>;
+  onSaved: () => Promise<void>;
+}) {
   const [profile, setProfile] = useState<FirmwareHardwareProfile>({
     model: 'yuzukineko',
     revision: '',
@@ -643,7 +649,7 @@ function ProfileForm({ board, onSaved }: { board: WorkbenchDevice; onSaved: () =
           setError('');
           try {
             await invokeCommand('workbench_firmware_save_profile', {
-              deviceId: board.id!,
+              deviceId: await resolveId(),
               profile,
               confirmed,
             });

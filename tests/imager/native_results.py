@@ -14,18 +14,17 @@ def confirm_screen(ui, fixtures):
     ui.selectUsb()
     ui.next()
     ui.text('确认烧录')
-    wait(lambda: ui.js("return !!document.querySelector('.v2w-drawer[open]')"), 'confirmation drawer')
-    form = '.v2w-drawer'
-    assert ui.js("return document.querySelector('.v2w-drawer .v2w-primary').disabled")
-    digest = ui.js("return document.querySelector('.v2w-drawer .v2w-fingerprint code').textContent")
+    wait(lambda: ui.js("return !!document.querySelector('.v2w-confirm-panel')"), 'flash review')
+    assert not ui.js("return document.querySelector('.v2w-confirm-actions .v2w-primary').disabled")
+    digest = ui.js("return document.querySelector('.v2w-confirm-panel .v2w-fingerprint code').textContent")
     assert len(digest) == 64
-    ui.click(form + ' input[type=checkbox]')
-    assert not ui.js("return document.querySelector('.v2w-drawer .v2w-primary').disabled")
+    ui.click('.v2w-confirm-actions .v2w-primary')
+    ui.text('核对设备与备份')
     return digest
 
 
 def start(ui):
-    ui.click('.v2w-drawer .v2w-primary')
+    ui.click('.v2w-write-reminder .v2w-primary')
     wait(lambda: ui.js("return !!document.querySelector('.v2w-running')"), 'task submitted')
 
 
@@ -41,7 +40,7 @@ def run(ui, fixtures):
     ui.save('flash-confirm')
     # Invalidate the chosen target at the final read-only check, before starting a task.
     ui.usb('none')
-    ui.click('.v2w-drawer .v2w-primary')
+    ui.click('.v2w-write-reminder .v2w-primary')
     ui.text('提交前检查未通过')
     ui.text('未提交烧录任务')
     ui.text('预检时失去目标设备')
@@ -153,7 +152,7 @@ def run(ui, fixtures):
         ui.js("""Object.defineProperty(window.__imagerSimulation.responses,'workbench_start_flash',{
           get() { throw new Error('模拟提交后的连接中断'); }, configurable:true
         });""")
-        ui.click('.v2w-drawer .v2w-primary')
+        ui.click('.v2w-write-reminder .v2w-primary')
         ui.text('提交未取得任务编号，请先在任务记录核对设备状态')
         assert ui.js("""return !document.querySelector('.v2w-preflight-error') &&
            window.__imagerSimulation.calls.filter(c=>c.cmd==='workbench_start_flash').length===1""")

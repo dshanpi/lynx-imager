@@ -41,10 +41,15 @@ export interface ThemeColors {
   subtext1: string;
   /** Accent/highlight color */
   accent: string;
+  /** Accent foreground on neutral surfaces when the fill is too bright for text. */
+  accentInk?: string;
   /** Accent hover state */
   accentHover: string;
   /** Text on accent backgrounds */
   accentText: string;
+  /** Fill and foreground for a running flash task. Other themes default to their accent. */
+  flashProgress?: string;
+  flashProgressText?: string;
   /** Success/positive indicator color */
   success: string;
   /** Warning/caution indicator color */

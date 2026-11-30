@@ -173,9 +173,7 @@ test('actual React pages render confirm, execution, independent result stages an
         createElement(V2Write, {
           snapshot: { ...snapshot, ...changes },
           task,
-          confirmed: false,
           busy: false,
-          onConfirmChange: noop,
           onStart: noop,
           onBack: noop,
           onRetry: noop,

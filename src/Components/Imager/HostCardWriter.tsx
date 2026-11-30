@@ -1,3 +1,5 @@
+import { watchUsbDevices } from './watchUsbDevices';
+import { SaveRecipe } from './StationPanel';
 import { useEffect, useRef, useState } from 'react';
 import { LynxIcon } from '../../CoreUI';
 import './HostCardWriter.css';
@@ -5,27 +7,44 @@ import { formatErrorMessage } from '../../Utils';
 import { open } from '@tauri-apps/plugin-dialog';
 import { invokeCommand, subscribeEvent } from '../../Platform/IPC';
 import type { ImagerCard, ImagerCardImage } from '../../Platform/IPC/contracts/Workbench';
+import type { RecentSingleTarget } from '../../Platform/IPC/contracts/Station';
 
 const size = (n: number) =>
   n < 1024 ** 3 ? (n / 1024 ** 2).toFixed(1) + ' MiB' : (n / 1024 ** 3).toFixed(2) + ' GiB';
 interface Props {
+  active: boolean;
   model: string;
   step: number;
   onStep: (step: 1 | 2 | 3 | 4) => void;
   run: (label: string, work: () => Promise<void>) => Promise<void>;
   onPath: (path: string) => void;
+  onTargetName: (name: string) => void;
+  onSingleFlash: (target: RecentSingleTarget) => void;
   busy: string;
 }
-export function HostCardWriter({ model, step, onStep, run, onPath, busy }: Props) {
+export function HostCardWriter({
+  active,
+  model,
+  step,
+  onStep,
+  run,
+  onPath,
+  onTargetName,
+  onSingleFlash,
+  busy,
+}: Props) {
   const [image, setImage] = useState<ImagerCardImage | null>(null);
   const [cards, setCards] = useState<ImagerCard[]>([]);
   const [card, setCard] = useState<ImagerCard | null>(null);
+  useEffect(() => {
+    onTargetName(card?.name || '');
+  }, [card, onTargetName]);
   const [finished, setFinished] = useState(false);
   const [writeError, setWriteError] = useState('');
   const [progress, setProgress] = useState({ phase: '', bytes: 0 });
   const [issue, setIssue] = useState('');
   const generation = useRef(0);
-  const [scanRevision, setScanRevision] = useState(0);
+  const scanReader = useRef<(() => void) | null>(null);
   const [scanning, setScanning] = useState(false);
   const historyKey = 'imager.sd-image.' + model;
   useEffect(() => {
@@ -59,36 +78,52 @@ export function HostCardWriter({ model, step, onStep, run, onPath, busy }: Props
   useEffect(() => {
     let active = true;
     const off = subscribeEvent('imager-card-progress', (p) => {
-      if (active) setProgress(p);
+      if (active && card && p.cardKey === card.key) setProgress(p);
     }).catch(() => () => {});
     return () => {
       active = false;
       void off.then((stop) => stop());
     };
-  }, []);
+  }, [card]);
   useEffect(() => {
-    if (step !== 3) return;
-    let current = true;
+    if (step !== 3 || !active) return;
     setScanning(true);
     setIssue('');
     setCard(null);
     setCards([]);
-    invokeCommand('imager_card_list', {})
-      .then((found) => {
-        if (!current) return;
+    const watcher = watchUsbDevices(async (isCurrent) => {
+      try {
+        const found = await invokeCommand('imager_card_list', {});
+        if (!isCurrent()) return;
         setCards(found);
-        if (!found.length) setIssue('未发现可写的 TF / SD 卡，请插入读卡器后重新检测。');
-      })
-      .catch((e) => {
-        if (current) setIssue('读卡器检测失败：' + formatErrorMessage(e));
-      })
-      .finally(() => {
-        if (current) setScanning(false);
-      });
+        setCard((previous) =>
+          previous &&
+          found.some(
+            (c) =>
+              c.key === previous.key &&
+              c.identity === previous.identity &&
+              c.bytes === previous.bytes &&
+              c.sector === previous.sector
+          )
+            ? previous
+            : null
+        );
+        setIssue(found.length ? '' : '将存储卡插入读卡器并连接电脑，软件会自动检测。');
+      } catch (e) {
+        if (!isCurrent()) return;
+        setCard(null);
+        setCards([]);
+        setIssue('读卡器检测失败：' + formatErrorMessage(e));
+      } finally {
+        if (isCurrent()) setScanning(false);
+      }
+    });
+    scanReader.current = watcher.refresh;
     return () => {
-      current = false;
+      scanReader.current = null;
+      watcher.stop();
     };
-  }, [step, scanRevision]);
+  }, [active, step]);
   useEffect(() => {
     if (step === 2 || step === 3) {
       setFinished(false);
@@ -131,16 +166,37 @@ export function HostCardWriter({ model, step, onStep, run, onPath, busy }: Props
             : writeError
               ? '写卡未完成'
               : '确认写入 TF / SD 卡';
+  const refreshButton = (
+    <button disabled={scanning || !!busy} onClick={() => scanReader.current?.()}>
+      <LynxIcon name="refresh" size={16} />
+      重新检测
+    </button>
+  );
   return (
-    <section className="card-writer">
-      <header className="image-desk-title">
-        <h2>{heading}</h2>
-        <div className="image-target-summary">
-          <strong>{model}</strong>
-          <span>TF / SD</span>
-          <span>电脑读卡器</span>
-        </div>
-      </header>
+    <section className="card-writer" data-card-step={step} aria-label={heading}>
+      {image && step === 2 && (
+        <SaveRecipe
+          recipe={{
+            name: '',
+            model,
+            medium: 'TF / SD',
+            kind: 'card',
+            image: image.path,
+            deviceId: null,
+            options: {},
+          }}
+        />
+      )}
+      {step !== 3 && (
+        <header className="image-desk-title">
+          <h2>{heading}</h2>
+          <div className="image-target-summary">
+            <strong>{model}</strong>
+            <span>TF / SD</span>
+            <span>电脑读卡器</span>
+          </div>
+        </header>
+      )}
 
       {step === 2 && (
         <div className="card-image-slot">
@@ -166,13 +222,16 @@ export function HostCardWriter({ model, step, onStep, run, onPath, busy }: Props
 
       {step === 3 && (
         <div className="reader-list">
-          <div className="reader-list-title">
-            <h3>可写入的存储卡</h3>
-            <button disabled={scanning || !!busy} onClick={() => setScanRevision((i) => i + 1)}>
-              <LynxIcon name="refresh" size={16} />
-              重新检测
-            </button>
-          </div>
+          <p className="write-alert">
+            <LynxIcon name="warning" size={16} />
+            写入将覆盖所选存储卡上的数据。
+          </p>
+          {cards.length > 0 && (
+            <div className="reader-list-title">
+              <h3>可写入的存储卡</h3>
+              {refreshButton}
+            </div>
+          )}
           {cards.map((d) => {
             const reason =
               image &&
@@ -202,7 +261,15 @@ export function HostCardWriter({ model, step, onStep, run, onPath, busy }: Props
           {!cards.length && (
             <div className="reader-empty">
               <LynxIcon name="plug" size={24} />
+              <strong>
+                {scanning
+                  ? '正在查找读卡器'
+                  : issue.startsWith('读卡器检测失败')
+                    ? '设备检测未完成'
+                    : '未找到存储卡'}
+              </strong>
               <p role="status">{issue || '正在查找读卡器…'}</p>
+              {refreshButton}
             </div>
           )}
         </div>
@@ -269,7 +336,7 @@ export function HostCardWriter({ model, step, onStep, run, onPath, busy }: Props
         </>
       )}
 
-      {image && (
+      {image && step !== 3 && (
         <dl className="card-file-details">
           {step === 2 && (
             <div>
@@ -299,59 +366,71 @@ export function HostCardWriter({ model, step, onStep, run, onPath, busy }: Props
       )}
       {step === 2 && (busy || issue) && <p role="status">{busy ? busy + '…' : issue}</p>}
 
-      <footer>
-        {!finished && (
-          <button disabled={!!busy} onClick={() => onStep(step === 4 ? 3 : step === 3 ? 2 : 1)}>
-            上一步
-          </button>
-        )}
-        {step === 2 && (
-          <button className="v2-primary" disabled={!image || !!busy} onClick={() => onStep(3)}>
-            下一步：选择读卡器
-            <LynxIcon name="chevron-right" size={16} />
-          </button>
-        )}
-        {step === 3 && (
-          <button
-            className="v2-primary"
-            disabled={!card || !image || scanning || !!busy}
-            onClick={() => onStep(4)}
-          >
-            下一步：确认写卡
-            <LynxIcon name="chevron-right" size={16} />
-          </button>
-        )}
-        {step === 4 &&
-          image &&
-          card &&
-          (finished ? (
-            <button onClick={() => onStep(3)}>选择另一张卡</button>
-          ) : writeError ? (
-            <button className="v2-primary" onClick={() => onStep(3)}>
-              重新检测存储卡
+      {(step !== 3 || cards.length > 0) && (
+        <footer>
+          {!finished && (
+            <button disabled={!!busy} onClick={() => onStep(step === 4 ? 3 : step === 3 ? 2 : 1)}>
+              上一步
             </button>
-          ) : (
+          )}
+          {step === 2 && (
+            <button className="v2-primary" disabled={!image || !!busy} onClick={() => onStep(3)}>
+              下一步：选择读卡器
+              <LynxIcon name="chevron-right" size={16} />
+            </button>
+          )}
+          {step === 3 && (
             <button
               className="v2-primary"
-              disabled={!!busy}
-              onClick={() =>
-                void run('写卡和回读校验', async () => {
-                  setProgress({ phase: '', bytes: 0 });
-                  setWriteError('');
-                  try {
-                    await invokeCommand('imager_card_write', { card, image });
-                    setFinished(true);
-                  } catch (error) {
-                    setWriteError(formatErrorMessage(error));
-                  }
-                })
-              }
+              disabled={!card || !image || scanning || !!busy}
+              onClick={() => onStep(4)}
             >
-              <LynxIcon name="download" size={16} />
-              擦写所选卡
+              下一步：确认写卡
+              <LynxIcon name="chevron-right" size={16} />
             </button>
-          ))}
-      </footer>
+          )}
+          {step === 4 &&
+            image &&
+            card &&
+            (finished ? (
+              <button onClick={() => onStep(3)}>选择另一张卡</button>
+            ) : writeError ? (
+              <button className="v2-primary" onClick={() => onStep(3)}>
+                重新检测存储卡
+              </button>
+            ) : (
+              <button
+                className="v2-primary"
+                disabled={!!busy}
+                onClick={() =>
+                  void run('写卡和回读校验', async () => {
+                    setProgress({ phase: '', bytes: 0 });
+                    setWriteError('');
+                    try {
+                      await invokeCommand('imager_card_write', { card, image, model });
+                      setFinished(true);
+                      onSingleFlash({
+                        name: card.name,
+                        binding: card.location ? 'location:' + card.location : '',
+                        locationLabel: card.location || card.key,
+                        kind: 'card',
+                        model,
+                        medium: 'TF / SD',
+                        image: image.path,
+                        finishedAt: Date.now(),
+                      });
+                    } catch (error) {
+                      setWriteError(formatErrorMessage(error));
+                    }
+                  })
+                }
+              >
+                <LynxIcon name="download" size={16} />
+                擦写所选卡
+              </button>
+            ))}
+        </footer>
+      )}
     </section>
   );
 }

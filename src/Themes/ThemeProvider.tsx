@@ -174,6 +174,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     root.style.setProperty('--color-subtext0', colors.subtext0);
     root.style.setProperty('--color-subtext1', colors.subtext1);
     root.style.setProperty('--color-accent', colors.accent);
+    root.style.setProperty('--color-accent-ink', colors.accentInk ?? colors.accent);
     root.style.setProperty('--color-accent-hover', colors.accentHover);
     root.style.setProperty('--color-accent-text', colors.accentText);
     root.style.setProperty('--color-success', colors.success);

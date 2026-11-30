@@ -7,17 +7,28 @@ import ts from 'typescript';
 const root = process.cwd();
 const read = (relative) => fs.readFile(path.join(root, relative), 'utf8');
 
-test('LYNX Imager exposes four visible steps and all three workspaces', async () => {
+test('LYNX Imager exposes four visible steps and the flashing and MCP workspaces', async () => {
   const source = await read('src/Components/Imager/ImagerPage.tsx');
   const shell = await read('src/main.tsx');
-  assert.match(source, /烧录系统/);
-  assert.match(shell, /高级功能/);
-  assert.match(shell, /连接 AI/);
-  assert.match(source, /\['选择烧录目标', '选择系统', '设备连接', '烧写系统'\]/);
+  assert.match(shell, /aria-label="工作台导航"/);
+  assert.match(source, /aria-label=\{platformOnly \? '添加烧录平台配置' : '单台烧录'\}/);
+  assert.doesNotMatch(shell, /高级功能|<WorkbenchPage/);
+  for (const page of ['单台烧录', '端口管理', '批量烧录', '烧录记录']) assert.ok(shell.includes(`'${page}'`));
+  assert.match(shell, /MCP 接口/);
+  assert.match(shell, /<FlashHome/);
+  assert.match(source, /\['芯片厂商', '开发板', '系统镜像', '目标设备'\]/);
   assert.match(source, /aria-current=.*'step'/);
-  assert.match(source, /aria-label="烧录步骤"/);
-  assert.match(source.replace(/\s/g, ''), /\[boardId,setBoardId\]=useState<string\|null>\(null\)/);
+  assert.match(source, /aria-label=\{platformOnly \? '配置步骤' : '烧录步骤'\}/);
+  assert.match(source, /if \(!choice\) return null/);
+  assert.match(source, /useState<BasicStep>\(initialPlatform \? 2 : 1\)/);
   assert.match(source.replace(/\s/g, ''), /step===4&&!cardReader&&board&&target&&[<(]/);
+});
+
+test('LYNX light and dark use matching action and flash fills', async () => {
+  const { Light, Dark } = JSON.parse(await read('src/Themes/configs/lynx.json')).variants;
+  for (const role of ['accent', 'accentHover', 'accentText', 'flashProgress']) {
+    assert.equal(Light.config[role], Dark.config[role], role);
+  }
 });
 
 test('basic flow calls existing typed IPC boundaries', async () => {
@@ -109,7 +120,7 @@ test('the product shell has no learning-center navigation', async () => {
   assert.doesNotMatch(source, /LearningCenterPage/);
   assert.doesNotMatch(source, /学习中心/);
   assert.match(source, /烧录系统/);
-  assert.match(source, /连接 AI/);
+  assert.match(source, /MCP 接口/);
 });
 
 test('desktop metadata uses the LYNX Imager product identity', async () => {

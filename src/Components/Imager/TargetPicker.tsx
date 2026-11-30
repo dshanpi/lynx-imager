@@ -9,7 +9,21 @@ import {
   searchModels,
   type TargetChoice,
 } from './targetCatalog';
+import allwinnerMark from './maker-art/allwinner-blue.png?url';
 import './TargetPicker.css';
+
+const rockchipMark = new URL('./maker-art/rockchip.png', import.meta.url).href;
+const nxpMark = new URL('./maker-art/nxp.svg', import.meta.url).href;
+const stMark = new URL('./maker-art/st.svg', import.meta.url).href;
+const kendryteMark = new URL('./maker-art/kendryte.png', import.meta.url).href;
+
+const makerMarks: Record<string, string> = {
+  allwinner: allwinnerMark,
+  rockchip: rockchipMark,
+  nxp: nxpMark,
+  st: stMark,
+  kendryte: kendryteMark,
+};
 
 interface Props {
   active: boolean;
@@ -17,6 +31,9 @@ interface Props {
   onChoice: (next: TargetChoice | null) => void;
   boardName: string;
   onBoardName: (name: string) => void;
+  onOpenReader: () => void;
+  manufacturer: string | null;
+  onManufacturer: (id: string | null) => void;
 }
 const mediaHints = ['串行 NOR 闪存', '串行 NAND 闪存', '板载多媒体存储', '可移除存储卡'];
 
@@ -59,17 +76,29 @@ function preparation(vendor: string, medium: string): string[][] {
   }
 }
 
-export function V2BoardPicker({ active, choice, onChoice, boardName, onBoardName }: Props) {
+export function V2BoardPicker({
+  active,
+  choice,
+  onChoice,
+  boardName,
+  onBoardName,
+  onOpenReader,
+  manufacturer,
+  onManufacturer,
+}: Props) {
   const saved = models.find((m) => m.name === choice?.model);
-  const [vendorId, setVendor] = useState(saved?.vendor ?? 'allwinner');
-  const [family, setFamily] = useState(saved?.family ?? 'T');
+  const browsing = manufacturer !== null;
+  const [detectedVendor, setDetectedVendor] = useState('');
+  const vendorId = manufacturer ?? saved?.vendor ?? 'allwinner';
+  const vendor = manufacturers.find((v) => v.id === vendorId)!;
+  const [family, setFamily] = useState(saved?.family ?? Object.keys(vendor.families)[0]);
   const [model, setModel] = useState(saved?.name ?? '');
   const [seriesOnly, setSeriesOnly] = useState(false);
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const manual = useRef(false);
   useEffect(() => {
-    if (!active || choice) return;
+    if (!active || choice || browsing) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     async function detect() {
@@ -79,12 +108,7 @@ export function V2BoardPicker({ active, choice, onChoice, boardName, onBoardName
           const connected = await invokeCommand('imager_usb_targets', {});
           const detected =
             connected.length === 1 && manufacturers.find((v) => v.id === connected[0].vendor);
-          if (!disposed && !manual.current && detected) {
-            setVendor(detected.id);
-            setFamily((current) =>
-              current in detected.families ? current : Object.keys(detected.families)[0]
-            );
-          }
+          if (!disposed && !manual.current) setDetectedVendor(detected ? detected.id : '');
         }
       } catch {
         /* Manual target selection also works without USB access. */
@@ -96,8 +120,10 @@ export function V2BoardPicker({ active, choice, onChoice, boardName, onBoardName
       disposed = true;
       clearTimeout(timer);
     };
-  }, [active, choice]);
-  const vendor = manufacturers.find((v) => v.id === vendorId)!;
+  }, [active, choice, browsing]);
+  const makerMatches = manufacturers.filter((v) =>
+    (v.name + ' ' + v.brand).toLowerCase().includes(query.trim().toLowerCase())
+  );
   const searching = Boolean(query.trim());
   const matches = searching ? searchModels(query) : models;
   const list =
@@ -117,7 +143,7 @@ export function V2BoardPicker({ active, choice, onChoice, boardName, onBoardName
     manual.current = true;
     if (v !== vendorId || f !== family || m !== model) onChoice(null);
     setQuery('');
-    setVendor(v);
+    onManufacturer(v);
     setFamily(f);
     setModel(m);
   };
@@ -157,7 +183,7 @@ export function V2BoardPicker({ active, choice, onChoice, boardName, onBoardName
   return (
     <div className="target-picker">
       <header className="target-heading">
-        <h2>选择烧录目标</h2>
+        <h2 className="studio-sr">{browsing ? '选择开发板' : '选择芯片厂商'}</h2>
         <div className="v2c-search imager-board-search" role="search">
           <select
             aria-label="搜索范围"
@@ -168,7 +194,9 @@ export function V2BoardPicker({ active, choice, onChoice, boardName, onBoardName
             }}
           >
             <option value="all">全部型号</option>
-            <option value="series">当前系列</option>
+            <option value="series" disabled={!browsing}>
+              当前系列
+            </option>
           </select>
           <LynxIcon name="search" size={16} />
           <input
@@ -176,7 +204,7 @@ export function V2BoardPicker({ active, choice, onChoice, boardName, onBoardName
             type="search"
             aria-label={seriesOnly ? '筛选当前系列型号' : '搜索芯片型号或板名'}
             aria-keyshortcuts="Control+K Meta+K"
-            placeholder={seriesOnly ? '搜索 ' + family + ' 系列' : '搜索型号或板名'}
+            placeholder={seriesOnly ? '搜索 ' + family + ' 系列' : '搜索厂商、型号或板名'}
             value={query}
             onChange={(e) => {
               manual.current = true;
@@ -190,221 +218,263 @@ export function V2BoardPicker({ active, choice, onChoice, boardName, onBoardName
           <kbd>{/Mac/i.test(navigator.userAgent) ? '⌘ K' : 'Ctrl K'}</kbd>
         </div>
       </header>
-      <div className="target-vendors" role="group" aria-label="主控厂商">
-        {manufacturers.map((v) => (
-          <button
-            key={v.id}
-            aria-label={v.name}
-            aria-pressed={vendorId === v.id}
-            onClick={() => change(v.id, Object.keys(v.families)[0])}
-          >
-            <strong>{v.name}</strong>
-            <span>{v.brand}</span>
-          </button>
-        ))}
-      </div>
-      <div className="target-workspace">
-        <aside className="target-families">
-          <h3>
-            <LynxIcon name="branch" size={16} />
-            芯片系列
-          </h3>
-          {Object.entries(vendor.families).map(([f, names]) => (
+      {!browsing && makerMatches.length > 0 ? (
+        <div className="maker-grid" role="group" aria-label="主控厂商">
+          {makerMatches.map((v) => (
             <button
-              key={f}
-              aria-label={f + ' 系列'}
-              aria-pressed={family === f}
-              onClick={() => change(vendorId, f)}
+              key={v.id}
+              aria-label={v.name}
+              onClick={() => change(v.id, Object.keys(v.families)[0])}
             >
-              <span>{f} 系列</span>
-              <small>{names.split(' ').length}</small>
+              <span className={'maker-art maker-' + v.id} aria-hidden="true">
+                {makerMarks[v.id] ? <img alt="" src={makerMarks[v.id]} /> : <b>{v.brand}</b>}
+              </span>
+              <span className="maker-foot">
+                <strong>{v.name}</strong>
+                <small>
+                  {detectedVendor === v.id
+                    ? '检测到 USB 设备'
+                    : models.filter((m) => m.vendor === v.id).length + ' 款芯片'}
+                </small>
+                <LynxIcon name="chevron-right" size={16} />
+              </span>
             </button>
           ))}
-          <details className="target-chip-help">
-            <summary>
-              <LynxIcon name="book" size={16} /> 如何识别主控？
-            </summary>
-            <p>查看主控芯片表面的丝印，或在板卡手册中查找 SoC 型号。</p>
-          </details>
-        </aside>
-        <section className="target-main">
-          {part && !query ? (
-            <>
-              <div className="target-subhead">
-                <div>
-                  <small>
-                    {vendor.name} / {family} 系列
-                  </small>
-                  <h4>{part.name} · 目标存储</h4>
-                </div>
-                <button onClick={() => change(vendorId, family)}>返回型号列表</button>
-              </div>
-              <div className="target-media">
-                {mediaNames.map((m, i) => (
+        </div>
+      ) : (
+        <>
+          <div className="target-location">
+            <button
+              onClick={() => {
+                manual.current = false;
+                onManufacturer(null);
+                setQuery('');
+                setSeriesOnly(false);
+                setModel('');
+                onChoice(null);
+              }}
+            >
+              <LynxIcon name="arrow-left" size={16} /> 所有厂商
+            </button>
+            <span>
+              {searching && !seriesOnly ? '全局搜索' : vendor.name + ' / ' + vendor.brand}
+            </span>
+          </div>
+          <div className="target-workspace" data-search-all={searching && !seriesOnly}>
+            {(!part || query) && (!searching || seriesOnly) && (
+              <aside className="target-families">
+                <h3>芯片系列</h3>
+                {Object.entries(vendor.families).map(([f, names]) => (
                   <button
-                    key={m}
-                    data-medium={m}
-                    disabled={m !== 'SD' && !part.profile?.media.includes(m)}
-                    aria-pressed={choice?.medium === m}
-                    onClick={() =>
-                      onChoice({
-                        model: part.name,
-                        medium: m,
-                        reader: m === 'SD' && !part.profile?.media.includes(m),
-                      })
-                    }
+                    key={f}
+                    aria-label={f + ' 系列'}
+                    aria-pressed={family === f}
+                    onClick={() => change(vendorId, f)}
                   >
-                    <LynxIcon
-                      name={(['board', 'branch', 'database', 'archive'] as const)[i]}
-                      size={20}
-                    />
-                    <span>
-                      <strong>{m === 'SD' ? 'TF / SD' : m}</strong>
-                      <small>{mediaHints[i]}</small>
-                    </span>
-                    <small>
-                      {m !== 'SD' && !part.profile?.media.includes(m)
-                        ? '未适配'
-                        : choice?.medium === m
-                          ? '已选'
-                          : '可选'}
-                    </small>
+                    <span>{f} 系列</span>
+                    <small>{names.split(' ').length}</small>
                   </button>
                 ))}
-              </div>
-              {choice?.medium === 'SD' && part.profile?.media.includes('SD') && (
-                <label>
-                  连接方式{' '}
-                  <select
-                    value={choice.reader ? 'reader' : 'board'}
-                    onChange={(e) => onChoice({ ...choice, reader: e.target.value === 'reader' })}
-                  >
-                    <option value="board">开发板下载口</option>
-                    <option value="reader">电脑读卡器</option>
-                  </select>
-                </label>
-              )}
-              {choice?.reader ? (
-                <p className="target-note">
-                  通过电脑读卡器写入板卡的 SD 整盘镜像，无需连接开发板。
-                </p>
-              ) : choice && part.profile ? (
-                <div className="target-prep">
-                  <h4>{choice.medium} 可用的镜像类型</h4>
-                  {preparation(part.vendor, choice.medium).map(([title, hint], index) => (
-                    <div key={title}>
-                      <LynxIcon name={index ? 'branch' : 'box'} size={16} />
-                      <strong>{title}</strong>
-                      <span>{hint}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="target-note">
-                  <LynxIcon name="info" size={16} />
-                  {part.profile
-                    ? '选择介质后查看镜像和引导文件要求。'
-                    : '此型号可使用电脑读卡器写入 TF / SD 卡。'}
-                </p>
-              )}
-              {choice?.medium === 'eMMC' && part.vendor === 'rockchip' && (
-                <EmmcErase model={part.name} />
-              )}
-              {choice && !choice.reader && part.vendor !== 'allwinner' && (
-                <label className="v2c-select-model">
-                  具体板型（选填）
-                  {part.name === 'RK3576' ? (
-                    <>
-                      <input
-                        aria-label="具体板型"
-                        list="rk3576-boards"
-                        value={boardName}
-                        placeholder="输入板名或选择 DshanPI-A1"
-                        onChange={(e) => onBoardName(e.target.value)}
-                      />
-                      <datalist id="rk3576-boards">
-                        <option value="DshanPI-A1" />
-                      </datalist>
-                    </>
-                  ) : part.vendor === 'rockchip' && !!part.profile?.aliases.length ? (
-                    <select
-                      aria-label="具体 RK 板型"
-                      value={boardName}
-                      onChange={(e) => onBoardName(e.target.value)}
-                    >
-                      <option value="">使用芯片型号 {part.name}</option>
-                      {part.profile?.aliases.map((a) => (
-                        <option key={a}>{a}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      aria-label="具体板型"
-                      value={boardName}
-                      placeholder={`默认使用 ${part.name}`}
-                      onChange={(e) => onBoardName(e.target.value)}
-                    />
-                  )}
-                </label>
-              )}
-            </>
-          ) : (
-            <>
-              <div className="target-subhead target-list-toolbar">
-                <div className="target-family-title">
-                  <h4>{searching ? '搜索结果' : family + ' 系列'}</h4>
-                  <span aria-live="polite">{list.length} 款型号</span>
-                </div>
-                {(sharedMedia || sharedRoute) && (
-                  <dl className="target-series-spec">
-                    {sharedMedia && (
-                      <div>
-                        <dt>存储</dt>
-                        <dd className="target-model-media">{sharedMedia}</dd>
-                      </div>
-                    )}
-                    {sharedRoute && (
-                      <div>
-                        <dt>镜像</dt>
-                        <dd>{sharedRoute}</dd>
-                      </div>
-                    )}
-                  </dl>
-                )}
-              </div>
-              <div className="target-models">
-                {entries.map(({ chip: m, media, route }) => (
-                  <button
-                    key={m.name}
-                    data-model={m.name}
-                    className={m.profile ? 'target-model-row' : 'target-model-row is-unavailable'}
-                    onClick={() => change(m.vendor, m.family, m.name)}
-                  >
-                    <span className="target-model-name">
-                      <strong>{m.name}</strong>
+                <details className="target-chip-help">
+                  <summary>
+                    <LynxIcon name="book" size={16} /> 如何识别主控？
+                  </summary>
+                  <p>查看主控芯片表面的丝印，或在板卡手册中查找 SoC 型号。</p>
+                </details>
+              </aside>
+            )}
+            <section className="target-main">
+              {part && !query ? (
+                <>
+                  <div className="target-subhead">
+                    <div>
                       <small>
-                        {searching && !seriesOnly
-                          ? manufacturers.find((v) => v.id === m.vendor)?.name
-                          : (m.profile?.aliases[0] ?? chipBrief[m.name])}
+                        {vendor.name} / {family} 系列
                       </small>
-                    </span>
-                    {(!sharedMedia || !sharedRoute) && (
-                      <span className="target-model-spec">
-                        {!sharedMedia && <span className="target-model-media">{media}</span>}
-                        {!sharedRoute && <span>{route}</span>}
-                      </span>
+                      <h4>{part.name} · 目标存储</h4>
+                    </div>
+                    <button onClick={() => change(vendorId, family)}>返回型号列表</button>
+                  </div>
+                  <div className="target-media">
+                    {mediaNames.map((m, i) => (
+                      <button
+                        key={m}
+                        data-medium={m}
+                        disabled={m !== 'SD' && !part.profile?.media.includes(m)}
+                        aria-pressed={choice?.medium === m}
+                        onClick={() =>
+                          onChoice({
+                            model: part.name,
+                            medium: m,
+                            reader: m === 'SD' && !part.profile?.media.includes(m),
+                          })
+                        }
+                      >
+                        <LynxIcon
+                          name={(['board', 'branch', 'database', 'archive'] as const)[i]}
+                          size={20}
+                        />
+                        <span>
+                          <strong>{m === 'SD' ? 'TF / SD' : m}</strong>
+                          <small>{mediaHints[i]}</small>
+                        </span>
+                        <small>
+                          {m !== 'SD' && !part.profile?.media.includes(m)
+                            ? '未适配'
+                            : choice?.medium === m
+                              ? '已选'
+                              : '可选'}
+                        </small>
+                      </button>
+                    ))}
+                  </div>
+                  {choice?.medium === 'SD' && part.profile?.media.includes('SD') && (
+                    <label>
+                      连接方式{' '}
+                      <select
+                        value={choice.reader ? 'reader' : 'board'}
+                        onChange={(e) =>
+                          onChoice({ ...choice, reader: e.target.value === 'reader' })
+                        }
+                      >
+                        <option value="board">开发板下载口</option>
+                        <option value="reader">电脑读卡器</option>
+                      </select>
+                    </label>
+                  )}
+                  {choice?.reader ? (
+                    <p className="target-note">
+                      通过电脑读卡器写入板卡的 SD 整盘镜像，无需连接开发板。
+                    </p>
+                  ) : choice && part.profile ? (
+                    <div className="target-prep">
+                      <h4>{choice.medium} 可用的镜像类型</h4>
+                      {preparation(part.vendor, choice.medium).map(([title, hint], index) => (
+                        <div key={title}>
+                          <LynxIcon name={index ? 'branch' : 'box'} size={16} />
+                          <strong>{title}</strong>
+                          <span>{hint}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="target-note">
+                      <LynxIcon name="info" size={16} />
+                      {part.profile
+                        ? '选择介质后查看镜像和引导文件要求。'
+                        : '此型号可使用电脑读卡器写入 TF / SD 卡。'}
+                    </p>
+                  )}
+                  {choice?.medium === 'eMMC' && part.vendor === 'rockchip' && (
+                    <EmmcErase model={part.name} />
+                  )}
+                  {choice && !choice.reader && part.vendor !== 'allwinner' && (
+                    <label className="v2c-select-model">
+                      具体板型（选填）
+                      {part.name === 'RK3576' ? (
+                        <>
+                          <input
+                            aria-label="具体板型"
+                            list="rk3576-boards"
+                            value={boardName}
+                            placeholder="输入板名或选择 DshanPI-A1"
+                            onChange={(e) => onBoardName(e.target.value)}
+                          />
+                          <datalist id="rk3576-boards">
+                            <option value="DshanPI-A1" />
+                          </datalist>
+                        </>
+                      ) : part.vendor === 'rockchip' && !!part.profile?.aliases.length ? (
+                        <select
+                          aria-label="具体 RK 板型"
+                          value={boardName}
+                          onChange={(e) => onBoardName(e.target.value)}
+                        >
+                          <option value="">使用芯片型号 {part.name}</option>
+                          {part.profile?.aliases.map((a) => (
+                            <option key={a}>{a}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          aria-label="具体板型"
+                          value={boardName}
+                          placeholder={`默认使用 ${part.name}`}
+                          onChange={(e) => onBoardName(e.target.value)}
+                        />
+                      )}
+                    </label>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="target-subhead target-list-toolbar">
+                    <div className="target-family-title">
+                      <h4>{searching ? '搜索结果' : family + ' 系列'}</h4>
+                      <span aria-live="polite">{list.length} 款型号</span>
+                    </div>
+                    {(sharedMedia || sharedRoute) && (
+                      <dl className="target-series-spec">
+                        {sharedMedia && (
+                          <div>
+                            <dt>存储</dt>
+                            <dd className="target-model-media">{sharedMedia}</dd>
+                          </div>
+                        )}
+                        {sharedRoute && (
+                          <div>
+                            <dt>镜像</dt>
+                            <dd>{sharedRoute}</dd>
+                          </div>
+                        )}
+                      </dl>
                     )}
-                    <span className="target-row-arrow" aria-hidden="true">
-                      ›
-                    </span>
-                  </button>
-                ))}
-              </div>
-              {!list.length && <p role="status">未找到匹配型号，请核对丝印或尝试板名。</p>}
-            </>
-          )}
-        </section>
-      </div>
+                  </div>
+                  <div className="target-models">
+                    {entries.map(({ chip: m, media, route }) => (
+                      <button
+                        key={m.name}
+                        data-model={m.name}
+                        className={
+                          m.profile ? 'target-model-row' : 'target-model-row is-unavailable'
+                        }
+                        onClick={() => change(m.vendor, m.family, m.name)}
+                      >
+                        <span className="target-model-name">
+                          <strong>{m.name}</strong>
+                          <small>
+                            {searching && !seriesOnly
+                              ? manufacturers.find((v) => v.id === m.vendor)?.name
+                              : (m.profile?.aliases[0] ?? chipBrief[m.name])}
+                          </small>
+                        </span>
+                        {(!sharedMedia || !sharedRoute) && (
+                          <span className="target-model-spec">
+                            {!sharedMedia && <span className="target-model-media">{media}</span>}
+                            {!sharedRoute && <span>{route}</span>}
+                          </span>
+                        )}
+                        <span className="target-row-arrow" aria-hidden="true">
+                          ›
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  {!list.length && <p role="status">未找到匹配型号，请核对丝印或尝试板名。</p>}
+                </>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+      {!browsing && !searching && (
+        <button type="button" className="target-card-reader" onClick={onOpenReader}>
+          <LynxIcon name="archive" size={20} />
+          <strong>TF / SD 直接写卡</strong>
+          <small>使用电脑读卡器</small>
+          <LynxIcon name="chevron-right" size={16} />
+        </button>
+      )}
     </div>
   );
 }

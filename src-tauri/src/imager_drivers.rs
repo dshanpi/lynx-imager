@@ -6,6 +6,8 @@ use tauri::{AppHandle, Manager};
 pub struct DriverInfo {
     platform: &'static str,
     ids: &'static [&'static str],
+    #[serde(rename = "rockusbAssistant")]
+    rockusb_assistant: bool,
 }
 
 fn ids(vendor: &str) -> Result<&'static [&'static str], String> {
@@ -64,6 +66,10 @@ fn ids(vendor: &str) -> Result<&'static [&'static str], String> {
 pub fn imager_driver_info(vendor: String) -> Result<DriverInfo, String> {
     Ok(DriverInfo {
         platform: std::env::consts::OS,
+        #[cfg(windows)]
+        rockusb_assistant: vendor == "rockchip" && windows_setup::assistant_dir().is_some(),
+        #[cfg(not(windows))]
+        rockusb_assistant: false,
         ids: if cfg!(windows) && vendor == "nxp" {
             &["0525:a4a5", "1fc9:0152"]
         } else {
@@ -92,8 +98,15 @@ pub async fn imager_install_driver(
     {
         let _ = devices;
         if vendor == "rockchip" {
-            let path = std::path::PathBuf::from(inf_path.ok_or("请选择 Rockusb 驱动 INF 文件")?);
-            return windows_setup::install_rockusb(path).await;
+            let path = inf_path
+                .map(std::path::PathBuf::from)
+                .or_else(windows_setup::assistant_dir)
+                .ok_or("请选择 DriverAssitant_v5.1.1 驱动包目录或 rockusb.inf")?;
+            return if path.is_dir() {
+                windows_setup::install_assistant(&path).await
+            } else {
+                windows_setup::install_rockusb(path).await
+            };
         }
         let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
         if vendor == "allwinner" {
@@ -219,6 +232,73 @@ mod windows_setup {
         }
         verified(&path, package)
     }
+    pub(super) fn assistant_dir() -> Option<PathBuf> {
+        let beside = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("DriverAssitant_v5.1.1")));
+        let desktop = dirs::desktop_dir().map(|p| p.join("work/DshanPI-A1/DriverAssitant_v5.1.1"));
+        [beside, desktop].into_iter().flatten().find(|p| {
+            p.join("bin/x64/RKDrvPreinst_x64.exe").is_file()
+                && p.join("Driver/x64/win10/rockusb.inf").is_file()
+        })
+    }
+    pub(super) async fn install_assistant(root: &Path) -> Result<String, String> {
+        let stage = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let locks = stage_assistant(root, stage.path())?;
+        run_installer(
+            stage.path().join("RKDrvPreinst_x64.exe"),
+            Driver::Assistant,
+            locks,
+        )
+        .await
+    }
+
+    fn stage_assistant(root: &Path, stage: &Path) -> Result<Vec<File>, String> {
+        // DriverInstall.exe calls this x64 worker for Rockusb. Stage only the files
+        // used by this package so that vendor helpers and their DLLs stay together.
+        let inputs = [
+            (
+                "bin/x64/RKDrvPreinst_x64.exe",
+                "04bcc6aedb104b38560592b45b86701dbe50b6b061237bc1f9b0bcff786f2832",
+            ),
+            (
+                "bin/x64/DIFxAPI.dll",
+                "bf0798d3a4540b15f45c5b329798a2ac532ff693764948b9b4757265e145216e",
+            ),
+            (
+                "Driver/x64/win10/rockusb.inf",
+                "6d2b6dbbe7a679b45bb2040f196c1b9855ee49897eb2a9463e3b7b7d3d005ea7",
+            ),
+            (
+                "Driver/x64/win10/rockusb.cat",
+                "54f6fef3d13694450de7271492f088ef3c26f227ccf549d5411c1ab48fe48a41",
+            ),
+            (
+                "Driver/x64/win10/rockusb.sys",
+                "42d4a476b82b4ebb8f901bc2be36c8b4a731ff2821490415f62ba6d9dca3e7b6",
+            ),
+        ];
+        let mut locks = Vec::new();
+        for (name, hash) in inputs {
+            let src = root.join(name);
+            let dest = stage.join(src.file_name().ok_or("驱动包文件名无效")?);
+            std::fs::copy(&src, &dest).map_err(|e| format!("无法读取 {}: {e}", src.display()))?;
+            let mut f = OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(&dest)
+                .map_err(|e| e.to_string())?;
+            let mut sha = Sha256::new();
+            std::io::copy(&mut f, &mut sha).map_err(|e| e.to_string())?;
+            if hex::encode(sha.finalize()) != hash {
+                return Err(format!(
+                    "驱动包文件 {name} 与 DriverAssistant 5.1.1 x64 不符，请选择原厂驱动 INF 安装"
+                ));
+            }
+            locks.push(f);
+        }
+        Ok(locks)
+    }
     pub async fn install_rockusb(inf: PathBuf) -> Result<String, String> {
         if !inf.is_absolute()
             || !inf
@@ -268,6 +348,7 @@ mod windows_setup {
     enum Driver {
         Fel,
         Rockusb,
+        Assistant,
         Zadig,
     }
 
@@ -317,6 +398,19 @@ mod windows_setup {
         use super::*;
 
         #[test]
+        #[ignore = "requires DriverAssistant 5.1.1 at LYNX_TEST_RK_DRIVER"]
+        fn stage_rockusb_assistant_without_installing() {
+            let source = PathBuf::from(std::env::var_os("LYNX_TEST_RK_DRIVER").unwrap());
+            let dir = tempfile::tempdir().unwrap();
+            let handles = stage_assistant(&source, dir.path()).unwrap();
+            assert_eq!(handles.len(), 5);
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 5);
+            assert!(OpenOptions::new()
+                .write(true)
+                .open(dir.path().join("RKDrvPreinst_x64.exe"))
+                .is_err());
+        }
+        #[test]
         #[ignore = "requires the pinned 100ask archive in LYNX_TEST_FEL_ZIP"]
         fn verify_fel_package_without_installing() {
             let path = PathBuf::from(std::env::var_os("LYNX_TEST_FEL_ZIP").unwrap());
@@ -362,6 +456,7 @@ mod windows_setup {
             crate::process::configure_background_command(&mut command);
             let (kind, script) = match driver {
                 Driver::Fel => ("FEL", include_str!("imager_pnp_driver.ps1")),
+                Driver::Assistant => ("DriverAssistant", include_str!("imager_rockusb_assistant.ps1")),
                 Driver::Rockusb => ("Rockusb", include_str!("imager_pnp_driver.ps1")),
                 Driver::Zadig => ("WinUSB", include_str!("imager_zadig.ps1")),
             };
@@ -376,6 +471,9 @@ mod windows_setup {
                 Some(0) => Ok("安装器已关闭，正在重新检测下载口。".into()),
                 Some(4) => Ok(format!("{kind} 驱动包已添加，需要重启 Windows 后生效。")),
                 Some(5) => Ok("Rockusb 驱动包已添加，正在重新检测下载口。".into()),
+                Some(9) => Ok("Rockusb 安装完成，Windows 已识别到正常工作的下载口。".into()),
+                Some(10) => Ok("驱动安装程序已完成。请连接开发板并进入 Maskrom 或 Loader 模式。".into()),
+                Some(11) => Err("Windows 已枚举瑞芯微设备，但下载口驱动未就绪，请重新插拔或检查设备管理器。".into()),
                 Some(6) => Ok("已确认全志 FEL 设备正在使用 usbUDisc 驱动。".into()),
                 Some(7) => Ok("全志 FEL 驱动已加入 Windows 驱动库。请将开发板接入下载口并进入 FEL 模式。".into()),
                 Some(8) => Err("驱动已加入 Windows 驱动库，但未确认全部 FEL 设备已绑定 usbUDisc。请在设备管理器检查该下载口的驱动和设备状态。".into()),
@@ -397,6 +495,35 @@ pub struct UsbTarget {
     loader: bool,
 }
 
+fn has_rockusb_interface(config: &rusb::ConfigDescriptor) -> bool {
+    config.interfaces().any(|interface| {
+        interface
+            .descriptors()
+            .any(|d| (d.class_code(), d.sub_class_code(), d.protocol_code()) == (0xff, 6, 5))
+    })
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_rockusb_target_present() -> Result<bool, rusb::Error> {
+    for device in rusb::devices()?.iter() {
+        let descriptor = device.device_descriptor()?;
+        if descriptor.vendor_id() != 0x2207 {
+            continue;
+        }
+        let id = format!("2207:{:04x}", descriptor.product_id());
+        if ids("rockchip").is_ok_and(|known| known.contains(&id.as_str()))
+            || has_rockusb_interface(
+                &device
+                    .active_config_descriptor()
+                    .or_else(|_| device.config_descriptor(0))?,
+            )
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 #[tauri::command]
 pub async fn imager_usb_targets() -> Result<Vec<UsbTarget>, String> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -410,13 +537,9 @@ pub async fn imager_usb_targets() -> Result<Vec<UsbTarget>, String> {
                 .into_iter()
                 .find(|v| ids(v).is_ok_and(|known| known.contains(&id.as_str())));
             let rockusb = desc.vendor_id() == 0x2207
-                && device.active_config_descriptor().is_ok_and(|config| {
-                    config.interfaces().any(|iface| {
-                        iface.descriptors().any(|d| {
-                            (d.class_code(), d.sub_class_code(), d.protocol_code()) == (0xff, 6, 5)
-                        })
-                    })
-                });
+                && device
+                    .active_config_descriptor()
+                    .is_ok_and(|config| has_rockusb_interface(&config));
             let Some(vendor) = known_vendor.or(if rockusb { Some("rockchip") } else { None })
             else {
                 continue;

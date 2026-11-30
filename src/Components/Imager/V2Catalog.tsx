@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { readRecentImages, writeRecentImages, type RecentImage } from './imagerHistory';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LynxIcon, type LynxIconName } from '../../CoreUI';
+import { CopyFeedbackButton } from '../../CoreUI/CopyFeedbackButton';
 import type { WorkbenchDevice } from '../../Platform/IPC';
 import type {
   StagedFirmware,
@@ -82,20 +84,16 @@ function CopyHash({ hash }: { hash: string }) {
   return (
     <span className="v2c-hash">
       <code title={hash}>{hash}</code>
-      <button
-        type="button"
-        aria-label="复制 SHA-256"
-        title="复制 SHA-256"
-        onClick={() =>
-          void copyVerifiedText(Promise.resolve(hash)).then(
-            () => setMessage('已复制'),
-            () => setMessage('无法复制，请选择摘要手动复制。')
-          )
-        }
-      >
-        {icon('copy', 16)}
-      </button>
-      {message && <small role="status">{message}</small>}
+      <CopyFeedbackButton
+        iconOnly
+        label="复制 SHA-256"
+        onCopy={() => {
+          setMessage('');
+          return copyVerifiedText(Promise.resolve(hash));
+        }}
+        onError={() => setMessage('无法复制，请选择摘要手动复制。')}
+      />
+      {message && <small role="alert">{message}</small>}
     </span>
   );
 }
@@ -126,43 +124,8 @@ function Notice({
     </div>
   );
 }
-type Recent = {
-  boardId: string;
-  boardName: string;
-  path: string;
-  sizeBytes: number;
-  scope?: string;
-  loaderPath?: string;
-};
-const recentKey = 'lynx-imager.basic.local-files.v2';
-function readRecent(): Recent[] {
-  try {
-    const items: unknown = JSON.parse(localStorage.getItem(recentKey) || '[]');
-    if (!Array.isArray(items)) return [];
-    return items
-      .filter(
-        (i): i is Recent =>
-          !!i &&
-          typeof i.path === 'string' &&
-          typeof i.boardId === 'string' &&
-          typeof i.boardName === 'string' &&
-          Number.isSafeInteger(i.sizeBytes) &&
-          i.sizeBytes > 0
-      )
-      .slice(0, 10);
-  } catch {
-    return [];
-  }
-}
-function writeRecent(items: Recent[]) {
-  try {
-    localStorage.setItem(recentKey, JSON.stringify(items));
-  } catch {
-    /* History is optional in restricted profiles. */
-  }
-}
 export function imagePickerDirectory(currentPath: string) {
-  const path = currentPath || readRecent()[0]?.path || '';
+  const path = currentPath || readRecentImages()[0]?.path || '';
   const end = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
   return end >= 0 ? path.slice(0, end + 1) : undefined;
 }
@@ -171,8 +134,8 @@ function RecentFiles({
   choose,
   clear,
 }: {
-  items: Recent[];
-  choose: (item: Recent) => void;
+  items: RecentImage[];
+  choose: (item: RecentImage) => void;
   clear: () => void;
 }) {
   return (
@@ -216,7 +179,6 @@ export interface V2SystemPickerProps {
   identity: Identity | null;
   onBrowse: () => void;
   onImagePath: (path: string) => void;
-  dropRef: RefObject<HTMLDivElement | null>;
   onCandidate: (candidate: StagedFirmware) => void;
   candidate: StagedFirmware | null;
   fileError?: string;
@@ -242,13 +204,12 @@ export function V2SystemPicker(props: V2SystemPickerProps) {
     identity,
     onBrowse,
     onImagePath,
-    dropRef,
     onCandidate,
     candidate,
     fileError,
     reading,
   } = props;
-  const [recent, setRecent] = useState<Recent[]>(readRecent);
+  const [recent, setRecent] = useState<RecentImage[]>(readRecentImages);
   const [inspected, setInspected] = useState<FirmwareCatalogVersion | null>(null);
   const [textPath, setTextPath] = useState('');
   const recorded = useRef('');
@@ -262,7 +223,7 @@ export function V2SystemPicker(props: V2SystemPickerProps) {
     if (restoredScope.current === memoryScope) return;
     restoredScope.current = memoryScope;
     if (imagePath || props.loaderPath) return;
-    const last = readRecent().find((item) => item.scope === memoryScope);
+    const last = readRecentImages().find((item) => item.scope === memoryScope);
     if (last) onRestore(last.path, typeof last.loaderPath === 'string' ? last.loaderPath : '');
   }, [memoryScope, source, imagePath, props.loaderPath, onRestore]);
   const inCatalog = source === 'catalog';
@@ -287,7 +248,7 @@ export function V2SystemPicker(props: V2SystemPickerProps) {
         scope: memoryScope,
         loaderPath,
       },
-      ...readRecent().filter(
+      ...readRecentImages().filter(
         (r) =>
           !(
             r.boardId === board.id &&
@@ -297,7 +258,7 @@ export function V2SystemPicker(props: V2SystemPickerProps) {
           )
       ),
     ].slice(0, 10);
-    writeRecent(next);
+    writeRecentImages(next);
     setRecent(next);
   }, [
     board.id,
@@ -312,14 +273,14 @@ export function V2SystemPicker(props: V2SystemPickerProps) {
   ]);
   function clearRecent() {
     recorded.current = '';
-    const next = readRecent().filter(
+    const next = readRecentImages().filter(
       (r) =>
         r.boardId !== board.id || r.boardName !== boardName || (r.scope && r.scope !== memoryScope)
     );
-    writeRecent(next);
+    writeRecentImages(next);
     setRecent(next);
   }
-  function chooseRecent(item: Recent) {
+  function chooseRecent(item: RecentImage) {
     onRestore(
       item.path,
       item.scope === memoryScope && typeof item.loaderPath === 'string' ? item.loaderPath : ''
@@ -389,7 +350,7 @@ export function V2SystemPicker(props: V2SystemPickerProps) {
         {source === 'local' && (
           <>
             {!imagePath && !props.vendorControls && (
-              <div className="v2c-drop imager-empty-files" ref={dropRef}>
+              <div className="v2c-drop imager-empty-files" data-imager-drop="image">
                 <span className="image-desk-file-icon">{icon('document', 24)}</span>
                 <div className="image-desk-file-copy">
                   <strong>{imageRole}</strong>

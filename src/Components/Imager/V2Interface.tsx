@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { LynxIcon } from '../../CoreUI';
 import { invokeCommand, type WorkbenchDevice } from '../../Platform/IPC';
-import { subscribeUsbHotplug } from '../../Platform/IPC/Events';
+import { watchUsbDevices } from './watchUsbDevices';
 import type { WorkbenchFlasherDevice } from '../../Platform/IPC/contracts/Workbench';
 import { formatErrorMessage } from '../../Utils';
 import { EMPTY_LINUX_DEVICE, LINUX_CHIP_VENDORS } from '../Workbench/linuxWorkbenchModel';
-import { uniqueUsbTarget } from './BasicPlan';
+import { deviceSignature, leftUsbTarget, portLabel, sameUsb, uniqueUsbTarget } from './BasicPlan';
 import { DriverSetup } from './DriverSetup';
 import './V2Interface.css';
 
@@ -24,7 +24,7 @@ export interface V2InterfaceProps {
   vendorTarget?: ReactNode;
   fixedDeviceId?: number | null;
   onTargetChange: (profile: WorkbenchDevice | null, usb: WorkbenchFlasherDevice | null) => void;
-  onOpenAdvanced: () => void;
+  onOpenPorts: () => void;
   onDetected?: (count: number | null) => void;
   active?: boolean;
   busy?: boolean;
@@ -32,10 +32,6 @@ export interface V2InterfaceProps {
 
 const usbId = (usb: WorkbenchFlasherDevice) =>
   [usb.vid, usb.pid].map((n) => n.toString(16).padStart(4, '0')).join(':');
-function portLabel(usb: WorkbenchFlasherDevice) {
-  const chain = Array.from(usb.key.matchAll(/#usb\((\d+)\)/gi), (match) => match[1]).join('.');
-  return chain ? `USB 端口 ${chain}` : `USB 总线 ${usb.bus} · 端口 ${usb.port}`;
-}
 const modeLabel = (mode: string) =>
   ({ 'fel/fes': 'FEL / FES', loader: 'Loader', maskrom: 'Maskrom' })[mode.toLowerCase()] ?? mode;
 const scannerPath = (profile: WorkbenchDevice) =>
@@ -53,6 +49,15 @@ const matches = (
   }
 };
 
+interface UsbOption {
+  usb: WorkbenchFlasherDevice;
+  profile: WorkbenchDevice;
+  selectable: boolean;
+}
+
+const modeOk = (vendor: WorkbenchDevice['chipVendor'], usb: WorkbenchFlasherDevice) =>
+  vendor !== 'rockchip' || ['loader', 'maskrom'].includes(usb.mode.toLowerCase());
+
 export function V2Interface({
   board,
   boardName,
@@ -60,31 +65,33 @@ export function V2Interface({
   vendorTarget,
   fixedDeviceId,
   onTargetChange,
-  onOpenAdvanced,
+  onOpenPorts,
   onDetected,
   active = true,
   busy = false,
 }: V2InterfaceProps) {
   const platform = LINUX_CHIP_VENDORS.find((p) => p.value === board.chipVendor)!;
-  const [found, setFound] = useState<WorkbenchFlasherDevice[]>([]);
+  const [options, setOptions] = useState<UsbOption[]>([]);
   const [profiles, setProfiles] = useState<WorkbenchDevice[]>([]);
   const [requestedPath, setRequestedPath] = useState<string | null>(null);
   const [probedPath, setProbedPath] = useState('');
   const [picked, setPicked] = useState('');
   const [loading, setLoading] = useState(false);
   const [scanned, setScanned] = useState(false);
-  const [error, setError] = useState('');
   const [help, setHelp] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [driverMessage, setDriverMessage] = useState('');
   const installLock = useRef(false);
   const currentView = useRef(0);
-  const resumeScan = useRef<(() => Promise<void>) | null>(null);
+  const scanNow = useRef<(() => void) | null>(null);
+  const selection = useRef<UsbOption | null>(null);
+  const busyRef = useRef(busy);
   const sequence = useRef(0);
   const callbacks = useRef({ onTargetChange, onDetected });
   useEffect(() => {
+    busyRef.current = busy;
     callbacks.current = { onTargetChange, onDetected };
-  }, [onTargetChange, onDetected]);
+  }, [busy, onTargetChange, onDetected]);
   const allProfiles = useCallback(
     () => invokeCommand('workbench_list_devices', undefined, { timeoutMs: 8000 }),
     []
@@ -109,77 +116,131 @@ export function V2Interface({
     ],
     [board.chipVendor, platform.flasher, fixedDeviceId]
   );
-  const refresh = useCallback(async () => {
-    if (installLock.current) return;
-    const seq = ++sequence.current;
-    setLoading(true);
-    setScanned(false);
-    setPicked('');
-    setFound([]);
-    setError('');
-    callbacks.current.onTargetChange(null, null);
-    callbacks.current.onDetected?.(null);
-    try {
-      const saved = await allProfiles();
-      if (sequence.current !== seq) return;
-      setProfiles(saved);
-      const paths = profilePaths(saved);
-      if (fixedDeviceId != null && !paths.length)
-        throw new Error('绑定的设备配置已变化，请重新选择资源。');
-      let path = paths.length === 1 ? paths[0] : '';
-      if (
-        fixedDeviceId == null &&
-        requestedPath != null &&
-        (requestedPath === '' || paths.includes(requestedPath))
-      )
-        path = requestedPath;
-      setProbedPath(path);
-      const devices = await scanDevices(path);
-      if (sequence.current !== seq) return;
-      setFound(devices);
-      setScanned(true);
-      callbacks.current.onDetected?.(devices.length);
-    } catch (e) {
-      if (sequence.current === seq) setError(formatErrorMessage(e));
-    } finally {
-      if (sequence.current === seq) setLoading(false);
-    }
-  }, [allProfiles, scanDevices, requestedPath, profilePaths, fixedDeviceId]);
+  const selectUsb = useCallback((option: UsbOption | null) => {
+    selection.current = option;
+    setPicked(option?.usb.key ?? '');
+    callbacks.current.onTargetChange(option?.profile ?? null, option?.usb ?? null);
+  }, []);
   useEffect(() => {
     const view = ++currentView.current;
     setHelp(false);
     setDriverMessage('');
-    if (!active) {
-      setFound([]);
-      setPicked('');
-      setScanned(false);
-      setLoading(false);
-      setError('');
-      callbacks.current.onTargetChange(null, null);
-      callbacks.current.onDetected?.(null);
-      return;
-    }
-    const generation = sequence;
-    let cancelled = false;
-    let release: (() => void) | undefined;
-    resumeScan.current = refresh;
-    void refresh();
-    void subscribeUsbHotplug(() => {
-      if (!cancelled) void refresh();
-    })
-      .then((unlisten) => {
-        if (cancelled) unlisten();
-        else release = unlisten;
-      })
-      .catch(() => {});
+    setScanned(false);
+    setLoading(false);
+    setOptions([]);
+    selectUsb(null);
+    callbacks.current.onDetected?.(null);
+    if (!active) return;
+
+    const watcher = watchUsbDevices(
+      async (isCurrent) => {
+        if (installLock.current || busyRef.current) return;
+        const seq = ++sequence.current;
+        const current = () => isCurrent() && seq === sequence.current && !busyRef.current;
+        setLoading(true);
+        try {
+          const saved = await allProfiles();
+          if (!current()) return;
+          const paths = profilePaths(saved);
+          if (fixedDeviceId != null && !paths.length)
+            throw new Error('绑定的设备配置已变化，请重新选择资源。');
+          const path =
+            fixedDeviceId == null &&
+            requestedPath != null &&
+            (requestedPath === '' || paths.includes(requestedPath))
+              ? requestedPath
+              : paths.length === 1
+                ? paths[0]
+                : '';
+          const devices = await scanDevices(path);
+          if (!current()) return;
+          const choices = devices.map((usb): UsbOption => {
+            const bound = saved.filter(
+              (p) =>
+                p.chipVendor === board.chipVendor &&
+                scannerPath(p) === path &&
+                (fixedDeviceId == null || p.id === fixedDeviceId) &&
+                matches(p, usb, devices)
+            );
+            const profile =
+              bound.length === 1
+                ? bound[0]
+                : {
+                    ...EMPTY_LINUX_DEVICE,
+                    name: boardName,
+                    chipVendor: board.chipVendor,
+                    flasherKind: platform.flasher,
+                    flasherPath: path,
+                    usbBinding: usb.key,
+                  };
+            return {
+              usb,
+              profile,
+              selectable:
+                usb.flasherKind === platform.flasher &&
+                modeOk(board.chipVendor, usb) &&
+                (fixedDeviceId == null || profile.id === fixedDeviceId),
+            };
+          });
+          const previous = selection.current;
+          const retained =
+            previous &&
+            choices.find((choice) => choice.selectable && choice.usb.key === previous.usb.key);
+          if (
+            previous &&
+            (!retained ||
+              !sameUsb(retained.usb, previous.usb) ||
+              deviceSignature(retained.profile) !== deviceSignature(previous.profile))
+          ) {
+            // Invalidate the old target's medium and confirmations even if its port key is reused.
+            selectUsb(null);
+          }
+          if (!selection.current) {
+            const next = retained ?? choices.find((choice) => choice.selectable);
+            if (next) selectUsb(next);
+          }
+          setProfiles(saved);
+          setProbedPath(path);
+          setOptions(choices);
+          setScanned(true);
+          callbacks.current.onDetected?.(devices.length);
+        } catch {
+          if (!current()) return;
+          selectUsb(null);
+          setOptions([]);
+          setScanned(true);
+          callbacks.current.onDetected?.(null);
+        } finally {
+          if (isCurrent()) setLoading(false);
+        }
+      },
+      (event) => {
+        const target = selection.current;
+        if (target && leftUsbTarget(event, target.usb)) {
+          selectUsb(null);
+          setOptions((rows) => rows.filter((row) => !sameUsb(row.usb, target.usb)));
+        }
+      }
+    );
+    scanNow.current = watcher.refresh;
     return () => {
-      if (currentView.current === view) currentView.current++;
-      resumeScan.current = null;
-      generation.current++;
-      cancelled = true;
-      release?.();
+      currentView.current = view + 1;
+      scanNow.current = null;
+      watcher.stop();
     };
-  }, [active, refresh, board.id, boardName]);
+  }, [
+    active,
+    allProfiles,
+    scanDevices,
+    requestedPath,
+    profilePaths,
+    fixedDeviceId,
+    board.id,
+    boardName,
+    board.chipVendor,
+    platform.flasher,
+    selectUsb,
+  ]);
 
   async function installDriver(infPath?: string) {
     if (installLock.current || busy) return;
@@ -188,67 +249,68 @@ export function V2Interface({
     setInstalling(true);
     setDriverMessage('');
     sequence.current++;
-    setFound([]);
-    setPicked('');
+    setOptions([]);
+    selectUsb(null);
     setLoading(false);
     setScanned(true);
-    setError('');
-    callbacks.current.onTargetChange(null, null);
     callbacks.current.onDetected?.(null);
     try {
-      const message = await invokeCommand('imager_install_driver', {
-        vendor: board.chipVendor,
-        infPath,
-      });
+      const message = await invokeCommand(
+        'imager_install_driver',
+        {
+          vendor: board.chipVendor,
+          infPath,
+        },
+        { timeoutMs: 600000 }
+      );
       if (view === currentView.current) setDriverMessage(message);
     } catch (e) {
-      if (view === currentView.current) setDriverMessage(formatErrorMessage(e));
+      if (view === currentView.current) {
+        setDriverMessage(formatErrorMessage(e));
+        if (board.chipVendor === 'rockchip') setHelp(true);
+      }
     } finally {
       installLock.current = false;
       setInstalling(false);
-      void resumeScan.current?.();
+      scanNow.current?.();
     }
+  }
+  async function openDriverSetup() {
+    if (board.chipVendor === 'rockchip') {
+      try {
+        const info = await invokeCommand('imager_driver_info', { vendor: 'rockchip' });
+        if (info.rockusbAssistant) {
+          await installDriver();
+          return;
+        }
+      } catch (e) {
+        setDriverMessage(formatErrorMessage(e));
+      }
+    }
+    setHelp(!help);
   }
   if (!active) return null;
-  const detecting = loading || (!scanned && !error);
-  const usb = found.find((d) => d.key === picked);
-  const deviceMatches = (d: WorkbenchFlasherDevice) => profiles.filter((p) => matches(p, d, found));
-  const allowed = (p: WorkbenchDevice) =>
-    p.chipVendor === board.chipVendor &&
-    scannerPath(p) === probedPath &&
-    (!fixedDeviceId || p.id === fixedDeviceId);
-  const modeOk = (d: WorkbenchFlasherDevice) =>
-    board.chipVendor !== 'rockchip' || ['loader', 'maskrom'].includes(d.mode.toLowerCase());
-  function chooseUsb(d: WorkbenchFlasherDevice) {
-    setError('');
-    setPicked(d.key);
-    const options = deviceMatches(d).filter(allowed);
-    if (!modeOk(d) || (fixedDeviceId != null && !options.length)) {
-      callbacks.current.onTargetChange(null, null);
-      return;
-    }
-    // Reuse a unique matching setup, otherwise select just this physical port.
-    const profile =
-      options.length === 1
-        ? options[0]
-        : {
-            ...EMPTY_LINUX_DEVICE,
-            name: boardName,
-            chipVendor: board.chipVendor,
-            flasherKind: platform.flasher,
-            flasherPath: probedPath,
-            usbBinding: d.key,
-          };
-    callbacks.current.onTargetChange(profile, d);
-  }
-
+  const detecting = !scanned;
+  const usb = options.find((option) => option.usb.key === picked)?.usb;
   const rk = board.chipVendor === 'rockchip';
   const customPaths = profilePaths(profiles).filter(Boolean);
-  const hasTarget = !!usb && modeOk(usb);
+  const hasTarget = !!usb;
+  const refreshButton = (
+    <button
+      type="button"
+      disabled={loading || busy || installing}
+      onClick={() => scanNow.current?.()}
+    >
+      <LynxIcon name="refresh" size={16} />
+      {detecting ? '检测中…' : '重新检测'}
+    </button>
+  );
   const renderDevices = (
     <section className={'vi-box vi-devices' + (rk ? ' vi-device-rk' : '')} aria-label="检测设备">
       <div className="vi-bar">
-        <h3>{scanned ? `可用设备（${found.length}）` : '检测设备'}</h3>
+        <h3>
+          下载设备 <span className="vi-count">{scanned ? options.length : '…'}</span>
+        </h3>
         {customPaths.length > 0 && fixedDeviceId == null && (
           <select
             aria-label="检测与烧录使用的工具"
@@ -257,8 +319,7 @@ export function V2Interface({
             disabled={detecting || busy || installing}
             value={probedPath}
             onChange={(e) => {
-              callbacks.current.onTargetChange(null, null);
-              setPicked('');
+              selectUsb(null);
               setRequestedPath(e.target.value);
             }}
           >
@@ -270,70 +331,65 @@ export function V2Interface({
             ))}
           </select>
         )}
-        <button
-          type="button"
-          disabled={detecting || busy || installing}
-          onClick={() => void refresh()}
-        >
-          <LynxIcon name="refresh" size={16} />
-          {detecting ? '检测中…' : '重新检测'}
-        </button>
+        {options.length > 0 && refreshButton}
         <button
           type="button"
           aria-expanded={help}
           disabled={installing || busy}
-          onClick={() => setHelp(!help)}
+          onClick={() => void openDriverSetup()}
         >
           <LynxIcon name="download" size={16} /> 安装驱动
         </button>
       </div>
       <div className="vi-device-list" aria-live="polite">
-        {found.map((d) => {
-          const saved = deviceMatches(d).filter(allowed);
-          const selectable = (!fixedDeviceId || saved.length > 0) && modeOk(d);
+        {options.map((option) => {
+          const { usb: d, profile, selectable } = option;
           return (
             <label key={d.key} className={'vi-device' + (picked === d.key ? ' chosen' : '')}>
               <input
                 type="radio"
                 name="vi-usb-target"
                 checked={picked === d.key}
-                onChange={() => chooseUsb(d)}
+                onChange={() => selectUsb(option)}
                 disabled={busy || installing || !selectable}
               />
               <span className="vi-usb-identity">
-                <strong>{saved.length === 1 ? saved[0].name : platform.label + ' USB 设备'}</strong>
+                <strong>{profile.id != null ? profile.name : platform.label + ' USB 设备'}</strong>
                 <small title={d.key}>{portLabel(d)}</small>
               </span>
               <span className="vi-chip">{modeLabel(d.mode)}</span>
-              {!modeOk(d) && <small>需要 Maskrom 或 Loader 模式</small>}
+              {!modeOk(board.chipVendor, d) && <small>需要 Maskrom 或 Loader 模式</small>}
             </label>
           );
         })}
-        {found.length === 0 && (
-          <p className="vi-empty">
-            {installing
-              ? '正在处理驱动安装…'
-              : detecting
-                ? '正在枚举 USB 设备…'
-                : error
-                  ? '检测未能完成，请检查连接或烧录工具。'
-                  : `未发现设备。请用数据线连接开发板，并进入 ${board.mode} 模式后重新检测。`}
-          </p>
+        {options.length === 0 && (
+          <div className="vi-empty">
+            {detecting && !installing ? (
+              <LynxIcon className="vi-scan-icon" name="refresh" size={24} />
+            ) : (
+              <LynxIcon name="plug" size={24} />
+            )}
+            <strong>
+              {installing
+                ? '正在处理驱动安装'
+                : detecting
+                  ? '正在检测 USB 设备'
+                  : '未检测到烧录设备'}
+            </strong>
+            {refreshButton}
+          </div>
         )}
       </div>
-      {fixedDeviceId && found.length > 0 && !found.some((d) => deviceMatches(d).some(allowed)) && (
-        <div className="vi-help">
-          <p>此镜像已绑定到指定单板。请连接该单板，或在设备设置中核对已保存的 USB 接口。</p>
-          <button type="button" onClick={onOpenAdvanced}>
-            查看设备设置
-          </button>
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="vi-error">
-          {error}
-        </p>
-      )}
+      {fixedDeviceId != null &&
+        options.length > 0 &&
+        !options.some((option) => option.profile.id === fixedDeviceId) && (
+          <div className="vi-help">
+            <p>此镜像已绑定到指定单板。请连接该单板，或在设备设置中核对已保存的 USB 接口。</p>
+            <button type="button" onClick={onOpenPorts}>
+              查看端口配置
+            </button>
+          </div>
+        )}
       {help && (
         <DriverSetup
           vendor={board.chipVendor}
@@ -352,7 +408,7 @@ export function V2Interface({
 
   const title = hasTarget
     ? '核对已连接的下载设备'
-    : found.length > 1
+    : options.length > 1
       ? '选定这次要写入的物理端口'
       : '连接开发板的 USB 下载口';
   return (
@@ -363,15 +419,15 @@ export function V2Interface({
           {title}
         </h2>
         <p>
-          {found.length > 1
-            ? '请按实际接线选择目标；相同的 VID 和 PID 可以对应不同开发板。'
-            : '用数据线连接开发板的下载口，进入下载模式后选择设备。'}
+          {options.length > 1
+            ? '请核对所选 USB 端口。要烧录其他开发板，可在下方切换设备。'
+            : boardName + ' · ' + board.storage + ' · ' + board.mode}
         </p>
       </header>
       <div className="r3-connect-columns">
         {renderDevices}
         <section className="r3-connect-facts">
-          <h3>{usb ? '连接详情' : '如何连接'}</h3>
+          {usb && <h3>连接详情</h3>}
           {usb ? (
             <dl>
               {[
@@ -389,11 +445,14 @@ export function V2Interface({
               ))}
             </dl>
           ) : (
-            <ol>
-              <li>使用数据线连接开发板的 USB 下载口。</li>
-              <li>按板级说明进入 {board.mode} 模式并重新检测。</li>
-              <li>点击要烧写的设备，然后进入下一步。</li>
-            </ol>
+            <details>
+              <summary>如何进入下载模式</summary>
+              <ol>
+                <li>使用数据线连接开发板的 USB 下载口。</li>
+                <li>按板级说明进入 {board.mode} 模式，等待自动识别。</li>
+                <li>核对选中的 USB 端口，然后进入下一步。</li>
+              </ol>
+            </details>
           )}
           {usb && (
             <details className="vi-port-path">

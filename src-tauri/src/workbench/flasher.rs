@@ -644,6 +644,14 @@ pub(crate) fn scan_flasher_devices(
                     String::from_utf8_lossy(&output.stdout),
                     String::from_utf8_lossy(&output.stderr)
                 );
+                // The Windows CLI can return this error for a running board's ADB interface.
+                // Keep the driver error when a RockUSB target is present or inventory is inconclusive.
+                #[cfg(windows)]
+                if detail.contains("ROCKCHIP_USB_DRIVER_UNSUPPORTED")
+                    && matches!(crate::imager_drivers::windows_rockusb_target_present(), Ok(false))
+                {
+                    return Ok(Vec::new());
+                }
                 if detail.to_ascii_lowercase().contains("device not found") {
                     Ok(Vec::new())
                 } else {
@@ -767,6 +775,7 @@ pub async fn workbench_start_flash(
     device_id: i64,
     firmware_path: String,
     options: Option<LocalFlashOptions>,
+    single_port: Option<crate::station::single::SingleFlashPort>,
     app: AppHandle,
     state: State<'_, Arc<WorkbenchState>>,
 ) -> Result<String, String> {
@@ -777,26 +786,18 @@ pub async fn workbench_start_flash(
                 let db = state.db.lock().map_err(|error| error.to_string())?;
                 storage::device_by_id(&db, device_id).map_err(|error| error.to_string())?
             };
-            if let Some(setup) = options.vendor_setup.as_ref() {
-                let inspection = vendor_image::inspect(&setup.route, Path::new(&firmware_path))?;
-                if let Some(issue) = inspection.blockers.first() {
-                    return Err(format!("VENDOR_IMAGE_INVALID:{issue}"));
-                }
-                setup.check_evidence(&inspection)?;
-                if setup.route.starts_with("st-") {
-                    let candidates =
-                        scan_flasher_devices(&app, &device.flasher_kind, &device.flasher_path)?;
-                    setup.validate_dfu(&device, &inspection, &candidates)?;
-                }
-            }
-            let args = local_flash_args(&device, options)?;
-            return start_flash_with_args(
+            let binding = single_port.and_then(|port| {
+                port.capture(&device, &firmware_path, json!(options), None)
+            });
+            let args = reviewed_args(&app, &device, &firmware_path, options)?;
+            return start_flash_with_args_and_guard(
                 device_id,
                 firmware_path,
                 args,
                 app,
                 &state,
                 FlashAuditActor::User,
+                StartFlashExecutionContext { single_port: binding, ..Default::default() },
             );
         }
         start_flash_with_actor(device_id, firmware_path, app, &state, FlashAuditActor::User)
@@ -805,8 +806,28 @@ pub async fn workbench_start_flash(
     .map_err(|error| error.to_string())?
 }
 
+pub(crate) fn reviewed_args(
+    app: &AppHandle,
+    device: &DeviceConfig,
+    firmware_path: &str,
+    options: LocalFlashOptions,
+) -> Result<Option<Vec<String>>, String> {
+    if let Some(setup) = options.vendor_setup.as_ref() {
+        let inspection = vendor_image::inspect(&setup.route, Path::new(&firmware_path))?;
+        if let Some(issue) = inspection.blockers.first() {
+            return Err(format!("VENDOR_IMAGE_INVALID:{issue}"));
+        }
+        setup.check_evidence(&inspection)?;
+        if setup.route.starts_with("st-") {
+            let candidates = scan_flasher_devices(app, &device.flasher_kind, &device.flasher_path)?;
+            setup.validate_dfu(device, &inspection, &candidates)?;
+        }
+    }
+    local_flash_args(device, options)
+}
+
 /// The offline UI exposes bounded options, never a USB selector or arbitrary arguments.
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LocalFlashOptions {
     system_type: String,
@@ -1031,6 +1052,7 @@ pub(crate) fn start_flash_with_args(
 
 #[derive(Default)]
 pub(crate) struct StartFlashExecutionContext {
+    pub(crate) single_port: Option<crate::station::single::SuccessfulBinding>,
     pub(crate) hardware_guard: Option<crate::hardware_safety::HardwareActivityGuard>,
     pub(crate) preserve_serial_monitor: bool,
 }
@@ -1051,6 +1073,48 @@ pub(crate) fn start_flash_with_args_and_guard(
         let db = state.db.lock().map_err(|e| e.to_string())?;
         storage::device_by_id(&db, device_id).map_err(|e| e.to_string())?
     };
+    let mut execution = execution;
+    if execution.hardware_guard.is_none() {
+        execution.hardware_guard =
+            Some(begin_flash_activity(&app, device_id, &device.usb_binding)?);
+    }
+    crate::station::check_manual(&app, &device.usb_binding)?;
+    start_resolved_flash(
+        device_id,
+        device,
+        firmware_path,
+        override_args,
+        app,
+        state,
+        actor,
+        execution,
+    )
+}
+
+fn begin_flash_activity(
+    app: &AppHandle,
+    device_id: i64,
+    binding: &str,
+) -> Result<crate::hardware_safety::HardwareActivityGuard, String> {
+    app.state::<crate::hardware_safety::HardwareSafetyState>()
+        .try_begin_scoped(
+            "LYNX Imager",
+            "烧录",
+            format!("device:{device_id}:usb:{binding}"),
+            crate::station::resource(app, binding),
+        )
+}
+
+pub(crate) fn start_resolved_flash(
+    device_id: i64,
+    device: DeviceConfig,
+    firmware_path: String,
+    override_args: Option<Vec<String>>,
+    app: AppHandle,
+    state: &Arc<WorkbenchState>,
+    actor: FlashAuditActor,
+    execution: StartFlashExecutionContext,
+) -> Result<String, String> {
     FlashBackend::for_device(&device)?;
     if device.usb_binding.trim().is_empty() {
         return Err("FLASH_TARGET_UNBOUND:请先绑定当前单板的 USB 烧录接口".to_owned());
@@ -1059,15 +1123,7 @@ pub(crate) fn start_flash_with_args_and_guard(
     crate::flash_owner::check_start(&device.flasher_kind)?;
     let hardware_guard = match execution.hardware_guard {
         Some(guard) => guard,
-        None => {
-            let safety = app.state::<crate::hardware_safety::HardwareSafetyState>();
-            safety.try_begin_scoped(
-                "Linux 工作台",
-                "烧录",
-                format!("device:{device_id}:usb:{}", device.usb_binding),
-                flasher_resource_key(&device.flasher_kind, &device.usb_binding),
-            )?
-        }
+        None => begin_flash_activity(&app, device_id, &device.usb_binding)?,
     };
     let task_id = format!(
         "flash-{}",
@@ -1256,6 +1312,11 @@ pub(crate) fn start_flash_with_args_and_guard(
                 format!("AUDIT_RESULT_WRITE_FAILED:hardwareStatus={hardware_status}:{audit_error}");
         }
         finish_task(&state, &task_id, status, exit_code, &error);
+        if status == "success" {
+            if let Some(port) = execution.single_port {
+                port.remember(&app);
+            }
+        }
         emit(&app, &task_id, "system", error.clone(), None, status);
         if let Ok(mut tasks) = state.cancellations.lock() {
             tasks.remove(&task_id);
@@ -1462,10 +1523,6 @@ fn reboot_open_race_is_success(error: &str) -> bool {
     error.to_ascii_lowercase().contains("device not found")
 }
 
-pub(crate) fn flasher_resource_key(flasher_kind: &str, usb_binding: &str) -> String {
-    format!("{}:{}", flasher_kind.trim(), usb_binding.trim())
-}
-
 pub(crate) fn ensure_stable_allwinner_binding(
     flasher_kind: &str,
     usb_binding: &str,
@@ -1488,7 +1545,14 @@ pub(crate) fn run_k230_flasher(
     cancellation: &AtomicBool,
 ) -> Result<i32, String> {
     crate::flash_owner::check_start("k230")?;
-    let (bus, port) = parse_k230_binding(&device.usb_binding)?;
+    let (bus, port) = device.usb_binding.split_once(':').ok_or("无效 USB 位置")?;
+    let bus = bus.parse::<u8>().map_err(|_| "无效 USB 总线")?;
+    if !port
+        .split('.')
+        .all(|n| n.parse::<u8>().is_ok_and(|p| p > 0))
+    {
+        return Err("无效 USB 端口链".into());
+    }
     let (medium, reboot) = parse_k230_options(extra_args)?;
     let image = KdImage::parse(firmware_path).map_err(|error| format!("K230_IMAGE:{error}"))?;
     emit(
@@ -2334,8 +2398,17 @@ pub(crate) fn resolve_executable(
         candidates.push(resources.join("bin").join(binary));
         candidates.push(resources.join(binary));
     }
+    #[cfg(all(debug_assertions, windows))]
+    if tauri::is_dev() {
+        candidates.push(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("resources/binaries")
+                .join(binary),
+        );
+    }
     if let Ok(current) = std::env::current_exe() {
         if let Some(parent) = current.parent() {
+            candidates.push(parent.join("bin").join(binary));
             candidates.push(parent.join(binary));
         }
     }
@@ -4004,7 +4077,7 @@ mod tests {
                 "ROCKCHIP_USB_OPEN_FAILED",
             ),
         ] {
-            let mut telemetry = FlashTelemetry::new("1:10.1", "reboot");
+            let mut telemetry = FlashTelemetry::new("", "reboot");
             update_flash_telemetry(
                 &format!("Stage: Query Device\n{line}\nFlash failed.\n"),
                 &mut telemetry,
@@ -4016,7 +4089,7 @@ mod tests {
 
     #[test]
     fn unrelated_flasher_failures_do_not_receive_rockchip_open_codes() {
-        let mut telemetry = FlashTelemetry::new("1:10.1", "reboot");
+        let mut telemetry = FlashTelemetry::new("", "reboot");
         update_flash_telemetry(
             "Stage: Flashing Partitions\nError: write failed\n",
             &mut telemetry,
@@ -4051,7 +4124,7 @@ mod tests {
 
     #[test]
     fn raw_flash_reports_the_exact_preflight_stage_before_media_write() {
-        let mut telemetry = FlashTelemetry::new("0:4", "reboot");
+        let mut telemetry = FlashTelemetry::new("", "reboot");
         update_flash_telemetry(
             "{\"type\":\"log\",\"level\":\"info\",\"message\":\"RAW_PREFLIGHT_STAGE:fes_handshake\"}\n",
             &mut telemetry,
@@ -4096,7 +4169,7 @@ mod tests {
 
     #[test]
     fn emmc_boot0_status_never_claims_whole_image_verification() {
-        let mut telemetry = FlashTelemetry::new("location:libusb:3:3.2", "none");
+        let mut telemetry = FlashTelemetry::new("", "none");
         update_flash_telemetry(
             "{\"type\":\"log\",\"level\":\"info\",\"message\":\"EMMC_BOOT0_WRITE_START:method=fes_boot0_component\"}\n",
             &mut telemetry,
@@ -4125,7 +4198,7 @@ mod tests {
 
     #[test]
     fn raw_mbr_has_distinct_write_and_ready_phases() {
-        let mut telemetry = FlashTelemetry::new("0:4", "none");
+        let mut telemetry = FlashTelemetry::new("", "none");
         update_flash_telemetry("RAW_MBR_DOWNLOAD_START\n", &mut telemetry);
         assert_eq!(telemetry.phase, "raw_mbr_write");
         assert_eq!(telemetry.current_partition.as_deref(), Some("MBR"));
@@ -4265,7 +4338,7 @@ mod tests {
 
     #[test]
     fn keeps_backend_speed_and_caps_display_speed_to_usb_link() {
-        let mut telemetry = FlashTelemetry::new("3:1", "reboot");
+        let mut telemetry = FlashTelemetry::new("", "reboot");
         // This is a pure telemetry test. Do not let a real device currently
         // attached at bus 3 / port 1 change the expected USB link speed.
         telemetry.usb_speed = "full".to_owned();
@@ -4299,7 +4372,7 @@ mod tests {
 
     #[test]
     fn allwinner_reboot_disconnect_after_verify_is_success() {
-        let mut telemetry = FlashTelemetry::new("3:1", "reboot");
+        let mut telemetry = FlashTelemetry::new("", "reboot");
         update_flash_telemetry(
             "{\"type\":\"verify\",\"status\":\"success\",\"errorCode\":0}\n\
              {\"type\":\"post_action\",\"status\":\"failed\",\"attempt\":2,\"error\":\"Failed to open device: Device not found\"}\n",
@@ -4320,7 +4393,7 @@ mod tests {
 
     #[test]
     fn allwinner_reboot_disconnect_after_skipped_verify_is_success() {
-        let mut telemetry = FlashTelemetry::new("3:2", "reboot");
+        let mut telemetry = FlashTelemetry::new("", "reboot");
         update_flash_telemetry(
             "{\"type\":\"verify\",\"status\":\"skipped\",\"errorCode\":null}\n\
              {\"type\":\"post_action\",\"status\":\"failed\",\"attempt\":2,\"error\":\"Failed to open device: Device not found\"}\n",
@@ -4336,7 +4409,7 @@ mod tests {
 
     #[test]
     fn allwinner_reboot_disconnect_does_not_hide_verify_failure() {
-        let mut telemetry = FlashTelemetry::new("3:2", "reboot");
+        let mut telemetry = FlashTelemetry::new("", "reboot");
         update_flash_telemetry(
             "{\"type\":\"verify\",\"status\":\"failed\",\"errorCode\":-1}\n\
              {\"type\":\"post_action\",\"status\":\"failed\",\"attempt\":2,\"error\":\"Failed to open device: Device not found\"}\n",

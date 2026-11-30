@@ -46,10 +46,23 @@ const reviewedFocusCounts = new Map([
   // Explicit Tab at a modal boundary and an explicit clipboard copy fallback.
   ['src/CoreUI/dialogKeys.ts', 1],
   ['src/Components/Imager/imagerAIControls.tsx', 1],
-  // Closing the confirmation drawer with Back or Escape restores keyboard focus.
-  ['src/Components/Imager/V2Write.tsx', 1],
+  // The review and its confirmation dialog focus their heading and Cancel button.
+  // Back and Restore Reminder return focus to the corresponding action.
+  ['src/Components/Imager/V2Write.tsx', 4],
+  // Choosing a chip or pressing Escape returns focus to the batch picker.
+  ['src/Components/Imager/BatchChipPicker.tsx', 2],
+  // Keyboard navigation between the catalog and its detail view restores focus.
+  ['src/Components/Imager/ProductCatalog.tsx', 2],
+  // A platform action opens a modal; closing it or its menu restores focus.
+  ['src/Components/Imager/SavedPlatformActions.tsx', 3],
+  // Clearing the history filters returns focus to the search input.
+  ['src/Components/Imager/StationHistory.tsx', 1],
+  // Escape closes the navigation menu and returns focus to its summary.
+  ['src/Components/Imager/StudioHeader.tsx', 1],
   // Explicit Ctrl+K on the visible board picker focuses its search box.
   ['src/Components/Imager/TargetPicker.tsx', 1],
+  // Opening the port editor from the list moves keyboard focus to its heading.
+  ['src/Components/Imager/PortPanel.tsx', 1],
   // Opening an inspector, clicking Back or pressing Escape inside it transfers focus once.
   ['src/Components/Imager/SystemImageReview.tsx', 1],
 ]);

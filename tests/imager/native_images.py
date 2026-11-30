@@ -113,7 +113,8 @@ def review_target(ui):
     ui.selectUsb()
     ui.next()
     ui.text("确认烧录")
-    ui.click(".v2w-drawer input[type=checkbox]")
+    ui.click(".v2w-confirm-actions .v2w-primary")
+    ui.text("核对设备与备份")
 
 
 def submissions(ui):
@@ -123,7 +124,7 @@ def submissions(ui):
 def submit(ui, image, flow, loader=None):
     review_target(ui)
     assert not submissions(ui)
-    ui.click(".v2w-drawer .v2w-primary")
+    ui.click(".v2w-write-reminder .v2w-primary")
     ui.wait(lambda: len(submissions(ui)) == 1,"one flash command after explicit confirmation")
     command=submissions(ui)[0]
     assert command["cmd"] == "workbench_start_flash"
@@ -200,10 +201,11 @@ def run(ui, fixtures):
     ui.selectUsb()
     ui.next()
     ui.text("确认烧录")
-    ui.click(".v2w-drawer input[type=checkbox]")
+    ui.click(".v2w-confirm-actions .v2w-primary")
+    ui.text("核对设备与备份")
     assert ui.js("return window.__imagerSimulation.calls.filter(c=>c.cmd==='workbench_firmware_download').every(c=>c.args.deviceId===19 && c.args.request.indexSha256===arguments[0])",entry["indexSha256"])
     assert not submissions(ui)
-    ui.click(".v2w-drawer .v2w-primary")
+    ui.click(".v2w-write-reminder .v2w-primary")
     ui.wait(lambda: len(submissions(ui)) == 1, "catalog candidate submitted with its own confirmation")
     assert submissions(ui)[0] == {"cmd":"workbench_firmware_start","args":{"deviceId":19,"confirmationId":"qa-confirmation","confirmed":True}}
 
@@ -318,7 +320,7 @@ def run(ui, fixtures):
     review_target(ui)
     with files["ref"].open("ab") as f:
         f.write(b"\n")
-    ui.click(".v2w-drawer .v2w-primary")
+    ui.click(".v2w-write-reminder .v2w-primary")
     ui.text("镜像参考清单已改变")
     assert not submissions(ui)
 
@@ -332,6 +334,6 @@ def run(ui, fixtures):
     content=bytearray(files["app"].read_bytes())
     content[-1]^=1
     files["app"].write_bytes(content)
-    ui.click(".v2w-drawer .v2w-primary")
+    ui.click(".v2w-write-reminder .v2w-primary")
     ui.text("应用文件或镜像中的应用区已改变")
     assert not submissions(ui)

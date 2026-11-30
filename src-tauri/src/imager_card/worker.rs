@@ -227,7 +227,16 @@ pub(super) fn launch(app: &AppHandle, req: Request) -> Result<(), String> {
             };
         }
         let p: Progress = serde_json::from_value(update).map_err(|e| e.to_string())?;
-        let _ = app.emit("imager-card-progress", p);
+        crate::station::execute::card_progress(
+            app,
+            &req.card.location,
+            (p.bytes as f64) * 100.0 / (req.image.bytes.max(1) as f64),
+            &p.phase,
+        );
+        let _ = app.emit(
+            "imager-card-progress",
+            serde_json::json!({"phase":p.phase,"bytes":p.bytes,"cardKey":req.card.key}),
+        );
     }
 }
 
@@ -243,6 +252,15 @@ fn elevate(exe: &Path, port: u16, token: &str) -> Result<(), String> {
         .encode_utf16()
         .chain(Some(0))
         .collect();
+    if unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() } {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new(exe)
+            .args(["--imager-card-worker", &port.to_string(), token])
+            .creation_flags(0x08000000)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
     let result = unsafe {
         ShellExecuteW(
             None,

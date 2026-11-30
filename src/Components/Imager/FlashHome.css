@@ -1,0 +1,370 @@
+.saved-platforms .method-heading > small,
+.saved-platforms .saved-platform-note {
+  color: var(--color-muted);
+  font: 500 12px/1.5 var(--font-ui);
+}
+
+.station-panel.flash-home {
+  container-type: size;
+}
+
+.station-panel.flash-home > .product-catalog {
+  --home-preview-height: clamp(108px, calc(100cqh - 414px - var(--home-gap)), 270px);
+  max-block-size: min(33dvh, var(--home-preview-height));
+}
+
+.flash-home .product-wall-canvas {
+  height: min(208px, 33dvh, var(--home-preview-height));
+}
+
+.flash-home .home-methods {
+  --home-card-min-height: 288px;
+  grid-auto-rows: minmax(min-content, 1fr);
+}
+
+.home-entry-stack {
+  display: grid;
+  grid-template-rows: repeat(2, 1fr);
+  gap: var(--home-card-gap);
+  min-width: 0;
+}
+
+.studio-shell .flash-home .home-entry {
+  gap: 6px;
+  padding-block: clamp(12px, 1.2vw, 18px);
+}
+
+.flash-home .home-entry .method-actions {
+  margin: auto 0 0;
+  padding-top: 3px;
+}
+
+.studio-shell .flash-home .home-entry .method-actions button {
+  min-height: 32px;
+  padding-block: 4px;
+}
+
+.home-entry .home-primary {
+  min-inline-size: 144px;
+}
+
+.saved-platform-footer {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  margin-block-start: auto;
+}
+
+.saved-platform-menu {
+  position: relative;
+  flex: none;
+}
+
+.saved-platform-menu > summary {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  min-height: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element, 8px);
+  background: var(--color-surface);
+  color: var(--color-text);
+  list-style: none;
+  cursor: pointer;
+}
+
+.saved-platform-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.saved-platform-menu[open] > summary,
+.saved-platform-menu > summary:hover {
+  border-color: var(--color-brand);
+  background: var(--color-selected);
+}
+
+.saved-platform-flyout {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0;
+  inset-block-end: calc(100% + 6px);
+  display: grid;
+  min-width: 164px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element, 8px);
+  background: var(--color-surface);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--color-text) 12%, transparent);
+}
+
+.studio-shell .saved-platforms .saved-platform-flyout button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.studio-shell .saved-platforms .saved-platform-flyout button:hover:enabled {
+  background: var(--color-selected);
+}
+
+.studio-shell .saved-platforms .saved-platform-flyout button:last-child {
+  color: var(--color-error);
+}
+
+.saved-platform-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(420px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 18px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container, 12px);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 8px 24px rgb(18 20 28 / 25%);
+}
+
+.saved-platform-dialog::backdrop {
+  background: rgb(18 20 28 / 36%);
+}
+
+.saved-platform-dialog h2 {
+  margin: 0 0 12px;
+}
+
+.saved-platform-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.studio-shell .saved-platforms .saved-platform-dialog-save:enabled {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.studio-shell .saved-platforms .saved-platform-dialog-delete:enabled {
+  border-color: var(--color-error);
+  background: color-mix(in srgb, var(--color-error) 12%, var(--color-surface));
+  color: var(--color-error);
+}
+
+.saved-platform-capacity label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.saved-platform-capacity small {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-error);
+  font: 500 12px/1.4 var(--font-ui);
+}
+
+.studio-shell .saved-platforms button {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element, 8px);
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+
+.studio-shell .saved-platforms button:disabled {
+  opacity: 0.5;
+}
+
+.studio-shell .saved-platforms button:hover:enabled {
+  border-color: var(--color-brand);
+  background: var(--color-selected);
+}
+
+.saved-platform-capacity input {
+  width: 118px;
+  min-height: 31px;
+  padding: 3px 8px;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-element, 8px);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: 650 13px/1.2 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.saved-platform-select-all,
+.saved-platform-dialog :is(.saved-platform-select-all, .saved-platform-delete-list) label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.saved-platform-select-all {
+  justify-content: space-between;
+  padding: 0 8px 8px;
+  font-size: 13px;
+}
+
+.saved-platform-select-all span,
+.saved-platform-delete-list small {
+  color: var(--color-muted);
+}
+
+.saved-platform-dialog input[type='checkbox'] {
+  flex: none;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.saved-platform-delete-list {
+  max-height: min(40dvh, 310px);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element, 8px);
+  list-style: none;
+}
+
+.saved-platform-delete-list li + li {
+  border-top: 1px solid var(--color-divider);
+}
+
+.saved-platform-delete-list label {
+  min-height: 38px;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.saved-platform-delete-list label:hover,
+.saved-platform-delete-list label:has(input:checked) {
+  background: var(--color-selected);
+}
+
+.saved-platform-delete-list strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.saved-platform-delete-list small {
+  max-width: 43%;
+  overflow-wrap: anywhere;
+  text-align: end;
+  font-size: 11px;
+}
+
+.saved-platform-capacity input[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.saved-platform-list {
+  flex: 1;
+  contain: size;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-control-border) transparent;
+  list-style: none;
+}
+
+.saved-platform-list:empty,
+.saved-platform-list:not(:empty) + .saved-platform-note {
+  display: none;
+}
+
+.saved-platform-row {
+  position: relative;
+  height: 38px;
+  overflow: hidden;
+}
+
+.saved-platform-row:first-child {
+  border-radius: 12px 12px 0 0;
+}
+
+.saved-platform-row:last-child {
+  border-end-start-radius: 12px;
+  border-end-end-radius: 12px;
+}
+
+.saved-platform-swiped {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-inline-end: 24px;
+  background: #e5484d;
+  color: white;
+  font: 700 13px/1.4 var(--font-ui);
+}
+
+.saved-platform-front {
+  position: relative;
+  display: flex;
+  height: 38px;
+  background: var(--color-subtle);
+  box-shadow: inset 0 -1px var(--color-divider);
+}
+
+.studio-shell .saved-platforms .saved-platform-open {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+
+.saved-platform-open :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saved-platform-open strong {
+  flex: 1;
+  min-width: 0;
+  font: 650 13px/1.35 var(--font-ui);
+}
+
+.saved-platform-open small {
+  max-width: 42%;
+  color: var(--color-muted);
+  font: 500 11px/1.35 var(--font-ui);
+}
+
+.saved-platform-open svg {
+  flex: none;
+  color: var(--color-brand);
+}
+
+.studio-shell .saved-platforms .saved-platform-open:hover:enabled {
+  background: var(--color-selected);
+}
+
+.studio-shell .saved-platforms .saved-platform-open:focus-visible {
+  outline-offset: -3px;
+}

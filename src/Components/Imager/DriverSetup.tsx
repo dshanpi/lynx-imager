@@ -97,6 +97,25 @@ export function DriverSetup({
       <button type="button" disabled={installing} onClick={() => void selectDriver()}>
         {installing ? '等待系统安装…' : help.action}
       </button>
+      {rockusb && (
+        <button
+          type="button"
+          disabled={installing}
+          onClick={async () => {
+            try {
+              const folder = await open({
+                directory: true,
+                title: '选择 DriverAssitant_v5.1.1 目录',
+              });
+              if (typeof folder === 'string') onInstall(folder);
+            } catch (e) {
+              setError(formatErrorMessage(e));
+            }
+          }}
+        >
+          选择 DriverAssistant 驱动包并自动安装
+        </button>
+      )}
       {error && <p role="alert">{error}</p>}
     </section>
   );

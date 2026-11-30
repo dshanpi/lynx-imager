@@ -267,7 +267,7 @@
   background: var(--color-selected);
 }
 .im-ai-workspace button.im-ai-text {
-  color: var(--color-primary);
+  color: var(--color-brand);
   background: transparent;
   border: none;
   padding: 0 var(--space-xs);

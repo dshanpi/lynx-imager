@@ -328,6 +328,66 @@ fn check_candidate(c: &Candidate, p: &HardwareProfile) -> Result<(), String> {
     }
     Ok(())
 }
+/// Select the catalog candidate scoped to the physical target. A new binding must
+/// already have an operator-reviewed hardware profile for this product.
+pub(crate) fn station_candidate(
+    app: &AppHandle,
+    state: &WorkbenchState,
+    source: &DeviceConfig,
+    candidate_id: &str,
+    binding: &str,
+    image: &str,
+) -> Result<Candidate, String> {
+    let original: Candidate = load(state, candidate_id, "candidate", &source.board_uid)?;
+    if original.image_path != image {
+        return Err("已保存的发布镜像路径发生变化".into());
+    }
+    if source.usb_binding == binding {
+        return Ok(original);
+    }
+    let ids = {
+        let db = state.db.lock().map_err(|_| "FIRMWARE_STORE_BUSY")?;
+        let mut query = db
+            .prepare("SELECT id FROM devices WHERE usb_binding=? AND flasher_kind=?")
+            .map_err(|e| e.to_string())?;
+        let ids = query
+            .query_map(params![binding, source.flasher_kind], |r| {
+                r.get::<_, i64>(0)
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        ids
+    };
+    let mut reviewed = Vec::new();
+    for id in ids {
+        let device = board(state, id)?;
+        if current_profile(state, &device).is_ok() {
+            reviewed.push(device);
+        }
+    }
+    let [target] = reviewed.as_slice() else {
+        return Err("请在单台烧录向导为该物理口核对唯一的发布固件硬件档案".into());
+    };
+    let profile = current_profile(state, target)?;
+    check_candidate(&original, &profile)?;
+    for record in records(state, &target.board_uid, "candidate")? {
+        let c: Candidate = serde_json::from_value(record).map_err(|_| "FIRMWARE_RECORD_INVALID")?;
+        if c.origin == original.origin && encode(&c.manifest)? == encode(&original.manifest)? {
+            check_candidate(&c, &profile)?;
+            return Ok(c);
+        }
+    }
+    import_candidate(
+        app,
+        state,
+        target.id.ok_or("FIRMWARE_BOARD_NOT_SAVED")?,
+        Path::new(&original.manifest_path),
+        original.origin,
+        original.build_id,
+    )
+}
+
 #[tauri::command]
 pub async fn workbench_firmware_prepare(
     state: State<'_, Arc<WorkbenchState>>,
@@ -390,6 +450,19 @@ pub async fn workbench_firmware_start(
     device_id: i64,
     confirmation_id: String,
     confirmed: bool,
+    single_port: Option<crate::station::single::SingleFlashPort>,
+) -> Result<String, String> {
+    start_confirmed(app, state, device_id, confirmation_id, confirmed, None, single_port).await
+}
+
+pub(crate) async fn start_confirmed(
+    app: AppHandle,
+    state: State<'_, Arc<WorkbenchState>>,
+    device_id: i64,
+    confirmation_id: String,
+    confirmed: bool,
+    managed: Option<(super::flasher::FlashAuditActor, String, String)>,
+    single_port: Option<crate::station::single::SingleFlashPort>,
 ) -> Result<String, String> {
     if !confirmed {
         return Err("FIRMWARE_CONFIRMATION_REQUIRED".into());
@@ -416,16 +489,39 @@ pub async fn workbench_firmware_start(
         c.loader_path.clone(),
         "--lynx-spinor".into(),
         "--post-action".into(),
-        ticket.post_action,
+        ticket.post_action.clone(),
     ];
-    let task_id = super::flasher::start_flash_with_args(
-        device_id,
-        c.image_path.clone(),
-        Some(args),
-        app,
-        &state,
-        super::flasher::FlashAuditActor::User,
-    )?;
+    let task_id = if let Some((actor, port, image)) = managed {
+        if d.usb_binding != port || c.image_path != image {
+            return Err("发布镜像或授权端口发生变化".into());
+        }
+        super::flasher::start_resolved_flash(
+            device_id,
+            d.clone(),
+            c.image_path.clone(),
+            Some(args),
+            app,
+            &state,
+            actor,
+            Default::default(),
+        )?
+    } else {
+        let binding = single_port.and_then(|port| port.capture(
+            &d, &c.image_path,
+            json!({"systemType":"mainline","mainlineRoute":"mainline_spinor",
+                   "loaderPath":c.loader_path,"postFlashAction":ticket.post_action}),
+            Some(c.id.clone()),
+        ));
+        super::flasher::start_flash_with_args_and_guard(
+            device_id,
+            c.image_path.clone(),
+            Some(args),
+            app,
+            &state,
+            super::flasher::FlashAuditActor::User,
+            super::flasher::StartFlashExecutionContext { single_port: binding, ..Default::default() },
+        )?
+    };
     c.task_ids.push(task_id.clone());
     update(&state, &c.id, "candidate", &c.board_uid, &c)
         .map_err(|_| format!("FIRMWARE_TASK_STARTED_RECORD_FAILED:{task_id}:DO_NOT_RETRY"))?;

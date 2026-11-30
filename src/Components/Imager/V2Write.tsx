@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
 import { LynxIcon, type LynxIconName } from '../../CoreUI/LynxIcon/LynxIcon';
+import { CopyFeedbackButton } from '../../CoreUI/CopyFeedbackButton';
 import { formatErrorMessage } from '../../Utils';
 import { formatLinuxBytes } from '../Workbench/linuxWorkbenchModel';
 import { ended, stateName, type useBasicTask } from './BasicTask';
@@ -33,6 +34,7 @@ export interface V2WriteSnapshot {
   targetDetails?: Array<[string, string]>;
   eraseEmmcUserArea?: boolean;
   usb: string;
+  port?: string;
   mode: string;
   verify: string;
   postAction: string;
@@ -41,10 +43,9 @@ type Task = ReturnType<typeof useBasicTask>;
 interface Props {
   snapshot: V2WriteSnapshot;
   task?: Task;
-  confirmed: boolean;
   busy: boolean;
-  onConfirmChange: (value: boolean) => void;
-  onStart: () => void;
+  saveRecipe?: ReactNode;
+  onStart: (confirmed: true) => void;
   onBack: () => void;
   onRetry: () => void;
   onOpenRecords?: () => void;
@@ -179,19 +180,16 @@ function Fingerprint({ value }: { value: string }) {
   return (
     <span className="v2w-fingerprint">
       <code>{value}</code>
-      <button
-        type="button"
-        aria-label="复制镜像 SHA-256"
-        title="复制镜像 SHA-256"
-        onClick={() => {
-          void copyVerifiedText(Promise.resolve(value))
-            .then(() => setMessage('已复制'))
-            .catch(() => setMessage('可选中指纹复制'));
+      <CopyFeedbackButton
+        iconOnly
+        label="复制镜像 SHA-256"
+        onCopy={() => {
+          setMessage('');
+          return copyVerifiedText(Promise.resolve(value));
         }}
-      >
-        <LynxIcon name="copy" size={16} />
-      </button>
-      {message && <small role="status">{message}</small>}
+        onError={() => setMessage('可选中指纹复制')}
+      />
+      {message && <small role="alert">{message}</small>}
     </span>
   );
 }
@@ -233,46 +231,124 @@ function Stages({ task }: { task?: Task }) {
     </ol>
   );
 }
-function Confirm({ snapshot: s, confirmed, busy, onConfirmChange, onBack, onStart }: Props) {
-  const wholeEmmc =
-    s.eraseEmmcUserArea ?? /(?:瑞芯微主线 eMMC 整盘|Rockchip eMMC 完整镜像)/i.test(s.route);
-  const f101Physical = s.chip.toUpperCase() === 'F101' && /物理|主线.*NOR/i.test(s.route);
-  const slot = useRef<HTMLDivElement>(null);
+const writeReminderKey = 'lynx-imager.skip-write-reminder.v1';
+const emmcEraseReminderKey = 'lynx-imager.skip-emmc-erase-reminder.v1';
+
+function skipWriteReminder(key: string) {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveWriteReminder(key: string, skip: boolean) {
+  try {
+    if (skip) localStorage.setItem(key, '1');
+    else localStorage.removeItem(key);
+  } catch {
+    // The reminder can still be managed for the current review.
+  }
+}
+
+function WriteReminder({
+  eraseTarget,
+  onCancel,
+  onConfirm,
+}: {
+  eraseTarget?: string;
+  onCancel: () => void;
+  onConfirm: (remember: boolean) => void;
+}) {
   const modal = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const [remember, setRemember] = useState(false);
   useLayoutEffect(() => {
-    const dialog = modal.current,
-      anchor = slot.current;
-    if (!dialog || !anchor) return;
-    function position() {
-      if (!dialog || !anchor) return;
-      const rect = anchor.getBoundingClientRect();
-      const viewport = anchor.closest('.v2w-region')?.getBoundingClientRect();
-      const top = Math.max(0, rect.top, viewport?.top ?? 0);
-      const bottom = Math.min(window.innerHeight, rect.bottom, viewport?.bottom ?? rect.bottom);
-      Object.assign(dialog.style, {
-        left: rect.left + 'px',
-        top: top + 'px',
-        width: rect.width + 'px',
-        height: Math.max(0, bottom - top) + 'px',
-      });
-    }
-    position();
-    if (!dialog.open) dialog.showModal();
-    const observer = new ResizeObserver(position);
-    observer.observe(anchor);
-    const region = anchor.closest('.v2w-region');
-    if (region) observer.observe(region);
-    window.addEventListener('resize', position);
+    const dialog = modal.current;
+    if (!dialog) return;
+    dialog.showModal();
+    cancel.current?.focus();
     return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', position);
       if (dialog.open) dialog.close();
     };
   }, []);
+
+  function dismiss(accepted: boolean) {
+    const dialog = modal.current;
+    if (!dialog?.open || dialog.hasAttribute('data-closing')) return;
+    const style = getComputedStyle(dialog);
+    dialog.style.setProperty('--reminder-close-opacity', style.opacity);
+    dialog.style.setProperty('--reminder-close-scale', style.scale);
+    dialog.setAttribute('data-closing', '');
+    const finish = () => {
+      if (!dialog.open) return;
+      dialog.close();
+      if (accepted) onConfirm(remember);
+      else onCancel();
+    };
+    const animations = dialog.getAnimations();
+    if (animations.length) {
+      void Promise.allSettled(animations.map((animation) => animation.finished)).then(finish);
+    } else {
+      finish();
+    }
+  }
+
+  return (
+    <dialog
+      ref={modal}
+      className="v2w-write-reminder"
+      aria-labelledby="v2w-reminder-title"
+      aria-describedby="v2w-reminder-description"
+      onCancel={(event) => {
+        event.preventDefault();
+        dismiss(false);
+      }}
+    >
+      <header>
+        <h2 id="v2w-reminder-title">
+          <LynxIcon name="warning" size={20} />
+          {eraseTarget ? '确认烧录 eMMC？' : '核对设备与备份'}
+        </h2>
+        <button type="button" aria-label="关闭核对提醒" onClick={() => dismiss(false)}>
+          <LynxIcon name="dismiss" size={20} />
+        </button>
+      </header>
+      <p id="v2w-reminder-description">
+        {eraseTarget
+          ? `将擦除 ${eraseTarget} 的整个 eMMC 用户区并写入镜像。`
+          : '烧录将覆盖目标介质写入范围内的数据。请确认设备和镜像已核对，重要数据已备份。'}
+      </p>
+      <label className="v2w-reminder-choice">
+        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        记住我的选择，下次不再提示
+      </label>
+      <footer>
+        <button type="button" ref={cancel} className="v2w-button" onClick={() => dismiss(false)}>
+          取消
+        </button>
+        <ToolButton icon="check" primary onClick={() => dismiss(true)}>
+          {eraseTarget ? '擦除并烧录' : '确认'}
+        </ToolButton>
+      </footer>
+    </dialog>
+  );
+}
+
+function Confirm({ snapshot: s, busy, saveRecipe, onBack, onStart }: Props) {
+  const wholeEmmc =
+    s.eraseEmmcUserArea ?? /(?:瑞芯微主线 eMMC 整盘|Rockchip eMMC 完整镜像)/i.test(s.route);
+  const reminderKey = wholeEmmc ? emmcEraseReminderKey : writeReminderKey;
+  const f101Physical = s.chip.toUpperCase() === 'F101' && /物理|主线.*NOR/i.test(s.route);
+  const title = useRef<HTMLHeadingElement>(null);
+  const actions = useRef<HTMLElement>(null);
+  const [showReminder, setShowReminder] = useState(false);
+  const [skipReminder, setSkipReminder] = useState(() => skipWriteReminder(reminderKey));
+  useLayoutEffect(() => {
+    title.current?.focus({ preventScroll: true });
+  }, []);
   function back() {
     if (busy) return;
-    modal.current?.close();
-    onConfirmChange(false);
     onBack();
     requestAnimationFrame(() => {
       const trigger =
@@ -339,111 +415,106 @@ function Confirm({ snapshot: s, confirmed, busy, onConfirmChange, onBack, onStar
     s.postAction,
   ];
   return (
-    <div className="v2w-layout v2w-confirm-layout">
-      <section className="v2w-card v2w-confirm-base">
-        <Heading
-          title="烧写系统"
-          subtitle="确认参数并开始烧录。执行过程中请保持设备连接和供电稳定。"
-          icon="board"
-        />
-        <div className="v2w-plan-device">
-          <Board snapshot={s} />
-          <div className="v2w-tags">
-            <span>
-              <LynxIcon name="document" size={16} />
-              {basename(s.imagePath)}
-            </span>
-            <span>
-              <LynxIcon name="database" size={16} />
-              {s.storage}
-            </span>
-            <span>
-              <LynxIcon name="plug" size={16} />
-              {s.mode}
-            </span>
-          </div>
-        </div>
-        <div className="v2w-confirm-status">
-          <Stages />
-          <div className="v2w-ready">
-            <LynxIcon name="list-check" size={40} />
-            <div>
-              <b>准备就绪</b>
-              <p>已复核 USB 身份和文件指纹。提交后，烧录器将检查实际介质。</p>
-            </div>
-          </div>
-        </div>
-        <div className="v2w-plan">
-          <h3>
-            <LynxIcon name="list" size={20} />
-            执行计划
-          </h3>
-          <ol>
-            {stages.map(([name], i) => (
-              <li key={name}>
-                <span>{i + 1}</span>
-                <b>{name}</b>
-                <div>{plan[i]}</div>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-      <div ref={slot} className="v2w-drawer-slot" />
-      <dialog
-        ref={modal}
-        className="v2w-drawer"
-        aria-labelledby="v2w-confirm-title"
-        onCancel={(e) => {
-          e.preventDefault();
+    <div
+      className="v2w-confirm"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !showReminder && !busy) {
+          event.preventDefault();
           back();
-        }}
-      >
-        <header>
-          <h2 id="v2w-confirm-title">
-            <LynxIcon name="shield" size={24} />
-            确认烧录
-          </h2>
-          <button type="button" aria-label="关闭确认抽屉" onClick={back} disabled={busy}>
-            <LynxIcon name="dismiss" size={20} />
-          </button>
-        </header>
-        <p className="v2w-drawer-sub">请仔细核对以下信息，确认无误后再开始烧录。</p>
-        <div className="v2w-drawer-scroll">
-          <div className="v2w-warning">
-            <LynxIcon name="warning" size={40} />
-            <div>
-              <strong>
-                {wholeEmmc
-                  ? '将完整擦除目标 eMMC 用户区'
-                  : '即将写入 ' + s.device + ' 的 ' + s.storage}
-              </strong>
-              <p>
-                {wholeEmmc ? '现有用户区分区和数据将被覆盖。' : '写入范围内的数据将被覆盖。'}
-                请核对设备和镜像，并备份重要数据。
-              </p>
+        }
+      }}
+    >
+      <div className="v2w-confirm-scroll">
+        <div className="v2w-layout v2w-confirm-layout">
+          <section className="v2w-card v2w-confirm-panel" aria-labelledby="v2w-confirm-title">
+            <h2 id="v2w-confirm-title" ref={title} tabIndex={-1}>
+              <LynxIcon name="shield" size={24} />
+              确认烧录
+            </h2>
+            <div className="v2w-warning">
+              <LynxIcon name="warning" size={40} />
+              <div>
+                <strong>
+                  {wholeEmmc
+                    ? '将完整擦除目标 eMMC 用户区'
+                    : '即将写入 ' + s.device + ' 的 ' + s.storage}
+                </strong>
+                <p>
+                  {wholeEmmc ? '现有用户区分区和数据将被覆盖。' : '写入范围内的数据将被覆盖。'}
+                  请核对设备和镜像，并备份重要数据。
+                </p>
+              </div>
             </div>
-          </div>
-          <Facts rows={rows} />
-          <label className="v2w-consent">
-            <input
-              type="checkbox"
-              checked={confirmed}
-              disabled={busy}
-              onChange={(e) => onConfirmChange(e.target.checked)}
-            />
-            我已核对设备，并备份重要数据
-          </label>
+            <Facts rows={rows} />
+          </section>
+          <section className="v2w-card v2w-confirm-base">
+            <Heading title="烧录计划" subtitle="烧录期间请保持供电与 USB 连接。" icon="board" />
+            <div className="v2w-ready">
+              <LynxIcon name="list-check" size={20} />
+              <div>
+                <b>已复核 USB 身份和文件指纹</b>
+                <p>提交后，烧录器将检查实际介质。</p>
+              </div>
+            </div>
+            <div className="v2w-plan">
+              <ol aria-label="执行计划">
+                {stages.map(([name], i) => (
+                  <li key={name}>
+                    <span>{i + 1}</span>
+                    <b>{name}</b>
+                    <div>{plan[i]}</div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            {saveRecipe}
+          </section>
         </div>
-        <footer>
-          <ToolButton icon="arrow-left" onClick={back} disabled={busy}>
-            返回修改
-          </ToolButton>
-          <ToolButton icon="play" primary onClick={onStart} disabled={!confirmed || busy}>
-            {busy ? '正在复核…' : '确认烧录'}
-          </ToolButton>
-        </footer>
-      </dialog>
+      </div>
+      <footer className="v2w-confirm-actions" ref={actions}>
+        {skipReminder && (
+          <button
+            type="button"
+            className="v2w-reset-reminder"
+            disabled={busy}
+            onClick={() => {
+              saveWriteReminder(reminderKey, false);
+              setSkipReminder(false);
+              actions.current?.querySelector<HTMLButtonElement>('.v2w-primary')?.focus();
+            }}
+          >
+            恢复核对提醒
+          </button>
+        )}
+        <ToolButton icon="arrow-left" onClick={back} disabled={busy}>
+          返回修改
+        </ToolButton>
+        <ToolButton
+          icon="play"
+          primary
+          disabled={busy}
+          onClick={() => {
+            if (skipReminder) onStart(true);
+            else setShowReminder(true);
+          }}
+        >
+          {busy ? '正在复核…' : '确认烧录'}
+        </ToolButton>
+      </footer>
+      {showReminder && (
+        <WriteReminder
+          eraseTarget={wholeEmmc ? s.board || s.chip || '目标设备' : undefined}
+          onCancel={() => setShowReminder(false)}
+          onConfirm={(remember) => {
+            setShowReminder(false);
+            if (remember) {
+              saveWriteReminder(reminderKey, true);
+              setSkipReminder(true);
+            }
+            onStart(true);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -466,6 +537,7 @@ function Summary({
         ['clock', '执行时间', time(task.startedAt)],
       ]
     : [
+        ['plug', '目标端口', s.usb],
         ['plug', '设备模式', s.mode],
         ['document', '镜像文件', basename(s.imagePath)],
         ['archive', '镜像大小', size(s.imageSize)],
@@ -527,7 +599,7 @@ function Summary({
     </section>
   );
 }
-function Progress({ task, imageSize }: { task: Task; imageSize: number }) {
+function Progress({ task, snapshot }: { task: Task; snapshot: V2WriteSnapshot }) {
   const d = task.details;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -535,6 +607,16 @@ function Progress({ task, imageSize }: { task: Task; imageSize: number }) {
     return () => window.clearInterval(timer);
   }, []);
   const pct = d.progressPct == null ? null : Math.max(0, Math.min(100, d.progressPct));
+  const phase = d.phase || task.phase;
+  const action =
+    (
+      {
+        writing: '正在写入系统',
+        erasing: '正在擦除目标介质',
+        verifying: '正在校验数据',
+        preparing: '正在准备烧录',
+      } as Record<string, string>
+    )[phase] || phaseLabel(task);
   const bytes = d.committedBytes ?? d.writtenBytes;
   const unitLabel = bytes != null ? '已写入容量' : '已传输容量';
   const total = d.totalBytes,
@@ -548,7 +630,7 @@ function Progress({ task, imageSize }: { task: Task; imageSize: number }) {
       ? duration((total - transferred) / d.bytesPerSecond)
       : '—';
   const metrics: Row[] = [
-    ['document', '镜像有效载荷', size(imageSize)],
+    ['document', '镜像有效载荷', size(snapshot.imageSize)],
     ['runtime', '传输速度', d.bytesPerSecond != null ? size(d.bytesPerSecond) + '/s' : '—'],
     ['database', unitLabel, size(bytes ?? transferred)],
     ['clock', '当前传输剩余', eta],
@@ -556,40 +638,47 @@ function Progress({ task, imageSize }: { task: Task; imageSize: number }) {
   ];
   return (
     <section className="v2w-card v2w-progress">
-      <Heading
-        title={task.status === 'queued' ? '等待烧录器响应' : '正在烧录系统'}
-        subtitle="系统镜像正在处理，请保持 USB 连接稳定，避免断电或断开设备。"
-        icon="download"
-      />
-      <Stages task={task} />
-      <div className="v2w-progress-line">
-        <strong>{pct == null ? '—' : Math.round(pct) + '%'}</strong>
+      <header className="run-heading">
         <div>
-          <div className="v2w-progress-copy">
-            <b>
-              {phaseLabel(task)}
-              {d.currentPartition && ' · ' + d.currentPartition}
-            </b>
-            {transferred != null && (
-              <span>
-                已传输 {size(transferred)}
-                {total != null && ' / ' + size(total)}
-              </span>
-            )}
-          </div>
-          <progress max={100} value={pct ?? undefined} aria-label="任务进度" />
+          <span className="run-status">
+            <i />
+            {task.status === 'queued' ? '排队中' : '烧录中'}
+          </span>
+          <h2>{task.status === 'queued' ? '等待烧录器响应' : action}</h2>
+          <p>{[snapshot.board, snapshot.storage, snapshot.port].filter(Boolean).join(' · ')}</p>
+        </div>
+        {pct !== null ? (
+          <strong className="run-percent">
+            {Math.round(pct)}
+            <small>%</small>
+          </strong>
+        ) : (
+          <small>等待进度上报</small>
+        )}
+      </header>
+      <div className="v2w-progress-line">
+        <progress max={100} value={pct ?? undefined} aria-label="任务进度" />
+        <div className="run-file">
+          <span title={snapshot.imagePath}>
+            <LynxIcon name="document" size={16} />
+            {basename(snapshot.imagePath)}
+          </span>
+          {d.currentPartition && <span>当前分区 · {d.currentPartition}</span>}
         </div>
       </div>
+      <Stages task={task} />
       <dl className="v2w-metrics">
-        {metrics.map(([icon, title, value]) => (
-          <div key={title}>
-            <LynxIcon name={icon} size={20} />
-            <div>
-              <dt>{title}</dt>
-              <dd>{value}</dd>
+        {metrics
+          .filter(([, , value]) => value !== '—')
+          .map(([icon, title, value]) => (
+            <div key={title}>
+              <LynxIcon name={icon} size={20} />
+              <div>
+                <dt>{title}</dt>
+                <dd>{value}</dd>
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
       </dl>
     </section>
   );
@@ -1039,18 +1128,27 @@ export function V2Write(props: Props) {
   else if (!ended(task.status))
     body = (
       <div className="v2w-layout v2w-running">
-        <div className="v2w-main-stack">
-          <Progress task={task} imageSize={snapshot.imageSize} />
-          <Logs key={task.id} task={task} onExport={() => void exportTask()} />
-        </div>
-        <Summary snapshot={snapshot} task={task} />
-        <div className="v2w-footer-lock">
-          <LynxIcon name="lock" size={24} />
-          <div>
-            <strong>任务执行中，设备与参数已锁定</strong>
-            <p>保持连接，等待当前任务结束后再切换设备或修改镜像。</p>
-          </div>
-        </div>
+        <Progress task={task} snapshot={snapshot} />
+        <p className="run-lock">
+          <LynxIcon name="lock" size={16} />
+          烧录期间请保持供电与 USB 连接。
+        </p>
+        <details className="run-detail" key={'parameters-' + task.id}>
+          <summary>
+            <LynxIcon name="board" size={20} />
+            设备与镜像详情
+            <LynxIcon name="chevron-down" size={16} />
+          </summary>
+          <Summary snapshot={snapshot} task={task} />
+        </details>
+        <details className="run-detail" key={'log-' + task.id}>
+          <summary>
+            <LynxIcon name="terminal" size={20} />
+            执行日志<small>{task.logs.length} 行</small>
+            <LynxIcon name="chevron-down" size={16} />
+          </summary>
+          <Logs task={task} onExport={() => void exportTask()} />
+        </details>
       </div>
     );
   else if (task.status === 'success')

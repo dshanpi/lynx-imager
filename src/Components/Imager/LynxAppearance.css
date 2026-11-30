@@ -1,0 +1,227 @@
+/* Workbench, device selection and task telemetry share the two LYNX palettes. */
+:is([data-theme='lynx-light'], [data-theme='lynx-dark']) .imager-studio {
+  --radius-container: 12px;
+  --radius-element: 8px;
+  --device-info: var(--color-connected);
+  --meter-track: light-dark(#49534f, var(--color-surface1));
+  --meter-fill: repeating-linear-gradient(
+    90deg,
+    var(--flash-progress) 0 23px,
+    var(--meter-track) 23px 24px
+  );
+  --shadow: none;
+
+  .imager-wordmark strong {
+    color: var(--color-text);
+  }
+  .studio-header :is(.studio-pill, .studio-gear),
+  .studio-shell :is(.method-actions button, .v2-foot-actions button) {
+    border-radius: var(--radius-element);
+  }
+  .workspace-nav {
+    --workspace-selection-fill: var(--color-selected);
+    --workspace-selection-border: var(--color-divider);
+    --workspace-selection-marker: var(--color-selection-line);
+    --workspace-selected-ink: var(--color-brand);
+  }
+  .studio-rail .workspace-group button[aria-current] {
+    color: var(--color-text);
+  }
+
+  .studio-shell .station-spread .flash-home {
+    --home-gap: clamp(18px, 2.1vw, 30px);
+    background: var(--scene);
+    border: 0;
+    border-left: 1px solid var(--color-divider);
+    border-radius: 0;
+    padding: clamp(14px, 2vw, 28px);
+    padding-right: clamp(8px, 1vw, 16px);
+  }
+  .home-heading h1 {
+    font-size: clamp(25px, 2.5vw, 34px);
+    letter-spacing: -0.035em;
+  }
+  .home-methods {
+    --home-card-gap: 16px;
+  }
+  .home-method {
+    padding: clamp(16px, 1.8vw, 26px);
+    gap: 10px;
+    background: linear-gradient(135deg, var(--color-surface0), var(--color-surface) 74%);
+  }
+  .method-heading {
+    flex-wrap: wrap;
+  }
+  .method-heading h2 {
+    gap: 10px;
+    font-size: clamp(19px, 1.8vw, 25px);
+  }
+  .method-heading h2 > svg {
+    color: var(--color-brand);
+    width: 22px;
+    height: 22px;
+  }
+  .service-state[data-error='true'] {
+    color: var(--color-error);
+  }
+  .method-actions {
+    margin: 4px 0;
+    padding: 0;
+    gap: 8px;
+  }
+  .method-actions button {
+    min-height: 38px;
+  }
+  .home-primary:hover:enabled {
+    background: var(--color-accent-hover);
+  }
+  .studio-shell :is(.agent-feed header button, .feed-empty .idle-ports) {
+    color: var(--color-muted);
+  }
+  .studio-shell :is(.agent-feed header button, .feed-empty .idle-ports):hover {
+    color: var(--color-text);
+    text-decoration: underline;
+  }
+  .agent-feed {
+    padding: clamp(16px, 1.8vw, 26px);
+  }
+  .feed-empty {
+    padding: 16px 0 0;
+    background: none;
+    border-top: 1px solid var(--color-divider);
+    border-radius: 0;
+  }
+  .feed-idle-icon {
+    color: var(--color-muted);
+    background: var(--color-surface0);
+    border-radius: 9px;
+  }
+  .active-jobs .job-phase b {
+    font-size: 22px;
+    font-variant-numeric: tabular-nums;
+  }
+  .active-jobs .job-phase progress {
+    margin-top: 10px;
+  }
+  .r3-connect .vi-device.chosen {
+    color: var(--color-text);
+    background: color-mix(in srgb, var(--device-info) 9%, var(--color-surface));
+  }
+  .r3-connect .vi-device:focus-within {
+    outline-color: var(--device-info);
+  }
+  .r3-connect .vi-device input {
+    accent-color: var(--device-info);
+  }
+  .r3-connect .vi-device.chosen .vi-chip {
+    color: var(--device-info);
+  }
+  .r3-connect-facts:has(dl) {
+    container-type: inline-size;
+    background: var(--color-subtle);
+  }
+  .r3-connect-facts:has(dl) h3 {
+    background: none;
+    padding: 12px 16px;
+  }
+  .r3-connect-facts dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 20px;
+    margin: 0 16px;
+  }
+  @container (max-width: 620px) {
+    .r3-connect-facts dl {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @container (max-width: 380px) {
+    .r3-connect-facts dl {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .r3-connect-facts dl > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    padding: 12px 0;
+  }
+  .r3-connect-facts dt {
+    font-size: 12px;
+  }
+  .r3-connect-facts dd {
+    color: var(--color-text);
+    font-weight: 560;
+  }
+
+  .v2w-running .v2w-progress {
+    border-radius: var(--radius-container);
+    border-color: var(--color-border);
+    background:
+      radial-gradient(ellipse at 100% 0%, var(--signal-soft), transparent 54%), var(--color-surface);
+  }
+  .v2w-running .run-heading h2 {
+    font-size: clamp(23px, 3.2cqi, 33px);
+    margin: 7px 0;
+  }
+  .v2w-running .run-percent {
+    font-family: 'Segoe UI', sans-serif;
+  }
+  .v2w-running .run-file {
+    font-size: 13px;
+  }
+  .v2w-running .v2w-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 122px), 1fr));
+    gap: 16px 10px;
+    padding-top: 18px;
+  }
+  .v2w-running .v2w-metrics > div {
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .v2w-running .v2w-metrics svg {
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+  }
+  .v2w-running .v2w-metrics dd {
+    font-size: 18px;
+    margin: 3px 0 0;
+  }
+  .v2w-failure-error {
+    background: color-mix(in srgb, var(--color-error) 10%, var(--color-surface));
+  }
+  .studio-shell .write-alert {
+    color: var(--color-warning);
+    background: color-mix(in srgb, var(--color-warning) 8%, var(--color-surface));
+    border-color: color-mix(in srgb, var(--color-warning) 35%, var(--color-border));
+  }
+  .v2w-stages :is(.v2w-good, .v2w-bad) .v2w-stage-icon,
+  .v2w-failure-title > span {
+    color: var(--color-background);
+  }
+  .studio-shell :is(.job-phase, .v2w-progress-line, .card-progress) progress[value] {
+    appearance: none;
+    border: 0;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--meter-track);
+    &::-webkit-progress-bar {
+      background: var(--meter-track);
+    }
+    &::-webkit-progress-value {
+      background: var(--meter-fill);
+    }
+    &::-moz-progress-bar {
+      background: var(--meter-fill);
+    }
+  }
+  @media (max-width: 760px) {
+    .home-methods {
+      --home-card-gap: 12px;
+    }
+    .studio-shell .station-spread .flash-home {
+      padding: 12px;
+    }
+  }
+}

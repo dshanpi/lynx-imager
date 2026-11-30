@@ -1,0 +1,132 @@
+.station-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 38px;
+  padding: 0 1.2rem;
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface);
+}
+.station-nav button,
+.station-panel button,
+.station-save button {
+  cursor: pointer;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-control-border);
+  border-radius: 5px;
+  padding: 0.35rem 0.75rem;
+  font: inherit;
+}
+.station-nav button {
+  border-color: transparent;
+}
+.station-nav button[aria-pressed='true'] {
+  background: var(--color-selected);
+  color: var(--color-brand);
+}
+.station-single,
+.station-nav ~ .station-panel {
+  height: calc(100% - 38px);
+  min-height: 0;
+}
+.station-single[hidden] {
+  display: none;
+}
+.station-panel {
+  height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 18px 24px;
+  color: var(--color-text);
+  background: var(--color-background);
+}
+.station-heading,
+.station-save {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.station-heading {
+  justify-content: space-between;
+  margin: 0 0 14px;
+}
+.station-heading h1 {
+  font-size: 22px;
+  margin: 0;
+}
+.station-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.station-card,
+.station-save {
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+.station-card h2 {
+  font-size: 17px;
+  margin: 0 0 12px;
+}
+.station-card p {
+  overflow-wrap: anywhere;
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+.station-card label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.55rem 0;
+}
+.station-card input:not([type='checkbox']),
+.station-card select,
+.station-save input {
+  min-width: 0;
+  border: 1px solid var(--color-control-border);
+  background: var(--color-background);
+  color: var(--color-text);
+  padding: 0.4rem;
+  border-radius: 4px;
+  font: inherit;
+  max-width: 100%;
+}
+.station-card button {
+  margin: 0.35rem 0.35rem 0.35rem 0;
+}
+.station-card button:disabled,
+.station-save button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.station-card button.station-primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.station-card table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  margin: 0.6rem 0;
+}
+.station-card td,
+.station-card th {
+  border-bottom: 1px solid var(--color-divider);
+  padding: 0.45rem;
+  overflow-wrap: anywhere;
+}
+.station-card code {
+  overflow-wrap: anywhere;
+}
+.station-error {
+  color: var(--color-error);
+}
+.station-save {
+  padding: 8px 12px;
+  margin: 4px 0 8px;
+}

@@ -986,6 +986,15 @@
     "updatePartitionFailed": "更新分割區失敗"
   },
   "settings": {
+    "studio": {
+      "general": "一般",
+      "about": "關於與支援",
+      "back": "返回工作台",
+      "generalHint": "語言與外觀",
+      "deviceHint": "裝置掃描與 USB 驅動後端",
+      "cloudHint": "雲端設定同步",
+      "diagnosticsHint": "本機記錄與錯誤報告"
+    },
     "savedPreferences": "設定已儲存。",
     "autoScanDevices": "自動掃描裝置（熱插拔）",
     "cancel": "取消",

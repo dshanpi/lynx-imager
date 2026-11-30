@@ -1,0 +1,376 @@
+.batch-workspace {
+  display: grid;
+  grid-template-columns: minmax(255px, 0.85fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: 14px;
+}
+.studio-shell .station-panel .batch-workspace .station-card {
+  min-width: 0;
+  margin: 0;
+}
+.batch-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.batch-workspace .batch-card-head :is(h2, h3) {
+  margin: 0;
+  font: 650 17px/1.35 var(--font-ui);
+}
+.studio-shell .batch-workspace .station-card button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 0;
+  border-radius: var(--radius-element, 8px);
+}
+.batch-setup > select,
+.batch-fields :is(select, input) {
+  width: 100%;
+  min-height: 38px;
+}
+.batch-product-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 7px 12px;
+  margin: 13px 0;
+  font-size: 13px;
+}
+.batch-product-facts dt,
+.batch-fields label {
+  color: var(--color-muted);
+}
+.batch-product-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.batch-editor,
+.batch-start {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-divider);
+}
+.batch-editor .station-controls {
+  display: grid;
+  gap: 10px;
+}
+.batch-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 10px;
+}
+.batch-editor .batch-fields label {
+  display: grid;
+  margin: 0;
+  gap: 5px;
+  font-size: 12px;
+}
+.batch-product-name,
+.batch-chip-picker {
+  grid-column: 1 / -1;
+}
+.batch-chip-picker {
+  min-width: 0;
+}
+.batch-chip-label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.batch-chip-picker details {
+  position: relative;
+}
+.batch-chip-picker summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 9px;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-element, 8px);
+  background: var(--color-subtle);
+  color: var(--color-text);
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+.batch-chip-picker summary::-webkit-details-marker {
+  display: none;
+}
+.batch-chip-picker summary[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+.batch-chip-picker details[open] summary {
+  border-color: var(--color-brand);
+}
+.batch-chip-picker details[open] summary svg {
+  transform: rotate(180deg);
+}
+.batch-chip-picker svg {
+  flex: none;
+}
+.batch-chip-menu {
+  position: absolute;
+  z-index: 4;
+  inset: calc(100% + 4px) 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element, 8px);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 12%);
+}
+.batch-chip-menu[data-above='true'] {
+  inset-block: auto calc(100% + 4px);
+}
+.batch-chip-menu input[type='search'] {
+  flex: none;
+  min-height: 34px;
+  font-size: 13px;
+}
+.batch-chip-path {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.batch-chip-options {
+  display: grid;
+  gap: 2px;
+  min-height: 0;
+  margin-top: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.studio-shell .batch-workspace .batch-setup .batch-chip-menu button {
+  justify-content: space-between;
+  min-height: 32px;
+  padding: 4px 7px;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+  border-radius: 6px;
+}
+.studio-shell
+  .batch-workspace
+  .batch-chip-menu
+  button:is(:hover, :focus-visible, [aria-pressed='true']) {
+  background: var(--color-selected);
+  color: var(--color-brand);
+  border-color: var(--color-border);
+}
+.batch-chip-options small {
+  margin-left: auto;
+  color: var(--color-muted);
+  font-size: 11px;
+  text-align: right;
+}
+.batch-chip-options p {
+  margin: 0;
+  padding: 8px 7px;
+  font-size: 13px;
+}
+.batch-fields select {
+  text-overflow: ellipsis;
+}
+.batch-files {
+  display: grid;
+  gap: 7px;
+}
+.batch-files > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--color-subtle);
+  border-radius: var(--radius-element, 8px);
+}
+.batch-files span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.batch-files button {
+  flex: none;
+}
+.batch-editor .batch-ack {
+  align-items: flex-start;
+  margin: 0;
+  color: var(--color-text);
+  font-size: 13px;
+}
+.batch-ack input,
+.batch-card-confirm input {
+  accent-color: var(--color-brand);
+}
+.batch-editor .station-primary {
+  justify-self: start;
+}
+.batch-start p,
+.batch-floor > p {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.batch-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.batch-start .batch-card-confirm {
+  margin: 10px 0;
+  font-size: 13px;
+}
+.batch-device-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.batch-device-summary > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--tone) 10%, var(--color-surface));
+  color: var(--tone);
+  font-size: 12px;
+}
+.batch-device-summary b {
+  font-variant-numeric: tabular-nums;
+}
+.batch-device-summary [data-tone='running'] {
+  --tone: var(--flash-progress-text);
+}
+.batch-device-summary [data-tone='success'] {
+  --tone: var(--color-connected);
+}
+.batch-device-summary [data-tone='failed'] {
+  --tone: var(--color-error);
+}
+.batch-device-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 78px), 1fr));
+  gap: 5px;
+}
+.studio-shell .batch-workspace .station-card .batch-slot-control {
+  min-height: 29px;
+  padding: 4px 6px;
+  border: 1px dashed var(--color-control-border);
+  border-radius: 5px;
+  color: var(--color-brand);
+  background: var(--color-subtle);
+}
+.studio-shell .batch-workspace .station-card .batch-slot-control[aria-expanded='true'] {
+  border-color: var(--color-brand);
+  background: var(--color-selected);
+}
+.batch-slot-form,
+.batch-slot-form label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.batch-slot-form {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-element, 8px);
+}
+.batch-slot-form label {
+  margin: 0;
+  font-size: 13px;
+}
+.batch-slot-form input {
+  width: 86px;
+  min-height: 32px;
+}
+.batch-slot-form > small {
+  flex-basis: 100%;
+  color: var(--color-muted);
+}
+.batch-device {
+  --slot-accent: var(--color-muted);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 29px;
+  padding: 4px 6px;
+  border: 1px solid color-mix(in srgb, var(--slot-accent) 35%, var(--color-divider));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--slot-accent) 5%, var(--color-surface));
+}
+.batch-device[data-status='running'] {
+  --slot-accent: var(--flash-progress-text);
+}
+.batch-device:is([data-status='remove'], [data-status='queued']) {
+  --slot-accent: var(--color-warning);
+}
+.batch-device[data-status='success'] {
+  --slot-accent: var(--color-connected);
+  background: color-mix(in srgb, var(--slot-accent) 13%, var(--color-surface));
+}
+.batch-device:is([data-status='failed'], [data-status='interrupted']) {
+  --slot-accent: var(--color-error);
+  --slot-track: color-mix(in srgb, var(--slot-accent) 32%, var(--color-divider));
+}
+.batch-device > strong {
+  max-width: 4ch;
+  overflow: hidden;
+  color: var(--slot-accent);
+  font: 650 12px/1.2 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-device progress {
+  width: 100%;
+  min-width: 0;
+  height: 5px;
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  color: var(--slot-accent);
+  accent-color: var(--slot-accent);
+  background: var(--slot-track, var(--color-divider));
+}
+.batch-device progress::-webkit-progress-bar {
+  background: var(--slot-track, var(--color-divider));
+}
+.batch-device progress::-webkit-progress-value {
+  background: var(--slot-accent);
+}
+.batch-device progress::-moz-progress-bar {
+  background: var(--slot-accent);
+}
+.batch-device[data-status='running'] progress::-webkit-progress-value {
+  background: var(--flash-progress);
+}
+.batch-live {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.batch-live[data-live='true'] {
+  color: var(--color-connected);
+}
+@media (max-width: 760px) {
+  .batch-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

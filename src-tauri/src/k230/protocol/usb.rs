@@ -60,7 +60,7 @@ fn req_type_in() -> u8 {
 
 impl K230UsbDevice {
     /// 扫描所有 K230 USB 设备,返回 (bus, port) 列表。
-    pub fn list_all() -> Result<Vec<(u8, u8)>, K230Error> {
+    pub fn list_all() -> Result<Vec<(u8, String)>, K230Error> {
         let devices = rusb::devices().map_err(|e| K230Error::Usb(e.to_string()))?;
         let mut result = Vec::new();
         for device in devices.iter() {
@@ -69,7 +69,15 @@ impl K230UsbDevice {
                 Err(_) => continue,
             };
             if desc.vendor_id() == K230_USB_VID && desc.product_id() == K230_USB_PID {
-                result.push((device.bus_number(), device.port_number()));
+                let path = device
+                    .port_numbers()
+                    .map_err(|e| K230Error::Usb(e.to_string()))?;
+                if !path.is_empty() {
+                    result.push((
+                        device.bus_number(),
+                        path.iter().map(u8::to_string).collect::<Vec<_>>().join("."),
+                    ));
+                }
             }
         }
         Ok(result)
@@ -79,7 +87,7 @@ impl K230UsbDevice {
     ///
     /// 使用 `set_auto_detach_kernel_driver` 自动 detach 内核驱动(Linux),Windows 上若已
     /// 装 WinUSB 驱动可直接 claim(参考 README 用 Zadig 安装)。
-    pub fn open(bus: u8, port: u8) -> Result<Self, K230Error> {
+    pub fn open(bus: u8, port: &str) -> Result<Self, K230Error> {
         let devices = rusb::devices().map_err(|e| K230Error::Usb(e.to_string()))?;
         for device in devices.iter() {
             let desc = match device.device_descriptor() {
@@ -89,7 +97,9 @@ impl K230UsbDevice {
             if desc.vendor_id() == K230_USB_VID
                 && desc.product_id() == K230_USB_PID
                 && device.bus_number() == bus
-                && device.port_number() == port
+                && device.port_numbers().is_ok_and(|p| {
+                    p.iter().map(u8::to_string).collect::<Vec<_>>().join(".") == port
+                })
             {
                 let handle = device
                     .open()
@@ -99,7 +109,11 @@ impl K230UsbDevice {
                 handle
                     .claim_interface(0)
                     .map_err(|e| K230Error::Usb(format!("claim interface failed: {}", e)))?;
-                return Ok(Self { handle, bus, port });
+                return Ok(Self {
+                    handle,
+                    bus,
+                    port: device.port_number(),
+                });
             }
         }
         Err(K230Error::DeviceNotFound(format!("{}-{}", bus, port)))

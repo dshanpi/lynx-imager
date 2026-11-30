@@ -1,6 +1,6 @@
 [package]
 name = "lynx-imager"
-version = "0.1.0-rc.13"
+version = "0.1.0-rc.14"
 description = "DshanPI LYNX embedded development and production tool."
 authors = ["DshanPI"]
 edition = "2021"
@@ -51,6 +51,7 @@ fdt = "0.1"
 android-sparse = "0.6"
 # axum is shared by the OAuth callback, diagnostics test server and AI gateways.
 axum = "0.8"
+if-addrs = "0.15"
 hex = "0.4"
 rmcp = { version = "3.0.0", features = [
   "client",
@@ -121,3 +122,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [patch.crates-io]
 libssh2-sys = { path = "vendor/libssh2-sys" }
+
+# Keep multi-gigabyte image verification fast in desktop development builds.
+[profile.dev.package.sha2]
+opt-level = 3

@@ -84,7 +84,7 @@ pub(crate) fn start_workflow(
         "Linux 工作台",
         "自动工作流",
         format!("project:{project_id}/device:{device_id}"),
-        flasher::flasher_resource_key(&device.flasher_kind, &device.usb_binding),
+        crate::station::resource(&app, &device.usb_binding),
     )?;
     let credentials = super::credentials::resolve(host.id, credentials)?;
     if host.host_fingerprint.is_empty() {

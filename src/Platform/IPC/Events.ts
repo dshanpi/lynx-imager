@@ -1,6 +1,8 @@
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import type { EventPayload } from './Commands';
-import { subscribeEvent } from './Client';
+import { invokeCommand, subscribeEvent } from './Client';
+
+let usbWatcher: Promise<void> | undefined;
 
 /**
  * Subscribes to USB hot-plug events.
@@ -11,10 +13,21 @@ import { subscribeEvent } from './Client';
  * @param handler - Callback function for hot-plug events
  * @returns Promise resolving to unsubscribe function
  */
-export function subscribeUsbHotplug(
+export async function subscribeUsbHotplug(
   handler: (payload: EventPayload<'usb-hotplug'>) => void
 ): Promise<UnlistenFn> {
-  return subscribeEvent('usb-hotplug', handler);
+  const release = await subscribeEvent('usb-hotplug', handler);
+  try {
+    usbWatcher ??= invokeCommand('hotplug_start').catch((error) => {
+      usbWatcher = undefined;
+      throw error;
+    });
+    await usbWatcher;
+    return release;
+  } catch (error) {
+    release();
+    throw error;
+  }
 }
 
 /**

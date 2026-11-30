@@ -1043,6 +1043,15 @@
     "updatePartitionFailed": "更新分区失败"
   },
   "settings": {
+    "studio": {
+      "general": "常规",
+      "about": "关于与支持",
+      "back": "返回工作台",
+      "generalHint": "语言与外观",
+      "deviceHint": "设备扫描与 USB 驱动后端",
+      "cloudHint": "云端配置同步",
+      "diagnosticsHint": "本地日志与故障报告"
+    },
     "savedPreferences": "设置已保存。",
     "autoScanDevices": "自动扫描设备(热插拔)",
     "cancel": "取消",

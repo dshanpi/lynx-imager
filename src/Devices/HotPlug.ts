@@ -1,5 +1,5 @@
 import type { UnlistenFn } from '@tauri-apps/api/event';
-import { invokeCommand, subscribeUsbHotplug } from '../Platform/IPC';
+import { subscribeUsbHotplug } from '../Platform/IPC';
 
 export type UsbHotPlugEvent = 'arrived' | 'left';
 
@@ -58,8 +58,6 @@ class HotPlugManager {
         this.callbacks.forEach((cb) => cb(callback));
       }
     });
-
-    await invokeCommand('hotplug_start');
 
     this.started = true;
   }

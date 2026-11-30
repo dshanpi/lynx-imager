@@ -986,6 +986,15 @@
     "updatePartitionFailed": "パーティションの更新に失敗しました"
   },
   "settings": {
+    "studio": {
+      "general": "一般",
+      "about": "情報とサポート",
+      "back": "作業画面に戻る",
+      "generalHint": "言語と外観",
+      "deviceHint": "デバイス検出と USB バックエンド",
+      "cloudHint": "クラウド設定の同期",
+      "diagnosticsHint": "ローカルログとエラー報告"
+    },
     "savedPreferences": "設定を保存しました。",
     "autoScanDevices": "デバイスの自動スキャン (ホットプラグ)",
     "cancel": "キャンセル",

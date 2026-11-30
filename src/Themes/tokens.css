@@ -84,78 +84,15 @@
 
 [data-theme='lynx-light'] {
   color-scheme: light;
-
-  --lynx-bg-app: #f5f8fc;
-  --lynx-bg-surface: #ffffff;
-  --lynx-bg-subtle: #f0f5fb;
-  --lynx-bg-hover: #edf4fc;
-  --lynx-bg-selected: #e6f2ff;
-  --lynx-bg-disabled: #f3f5f7;
-
-  --lynx-border: #d9e3ef;
-  --lynx-border-strong: #bfd0e3;
-  --lynx-divider: #e5ebf2;
-
-  --lynx-text-primary: #0d1830;
-  --lynx-text-secondary: #64748b;
-  --lynx-text-muted: #8b9bb0;
-  --lynx-text-disabled: #aab5c3;
-  --lynx-text-inverse: #ffffff;
-
-  --lynx-accent: #087ff5;
-  --lynx-accent-hover: #006dde;
-  --lynx-accent-active: #005fc4;
-  --lynx-accent-subtle: #e6f2ff;
-
-  --lynx-success: #16a34a;
-  --lynx-success-bg: #ecfdf3;
-  --lynx-warning: #d97706;
-  --lynx-warning-bg: #fff7e6;
-  --lynx-danger: #dc2626;
-  --lynx-danger-bg: #fef2f2;
-  --lynx-info: #0ea5e9;
-  --lynx-info-bg: #eff9ff;
-
-  --lynx-terminal-bg: #0b1422;
-  --lynx-terminal-text: #d5deea;
+  --lynx-terminal-bg: var(--color-base);
+  --lynx-terminal-text: var(--color-text);
+  --lynx-focus-ring: 0 0 0 3px var(--color-accent-ink);
 }
 
 [data-theme='lynx-dark'] {
   color-scheme: dark;
-
-  --lynx-bg-app: #08090b;
-  --lynx-bg-surface: #111316;
-  --lynx-bg-subtle: #050607;
-  --lynx-bg-hover: #191c20;
-  --lynx-bg-selected: #1b2027;
-  --lynx-bg-disabled: #16181c;
-
-  --lynx-border: #25282d;
-  --lynx-border-strong: #3a3f47;
-  --lynx-divider: #1c1f23;
-
-  --lynx-text-primary: #f0f2f5;
-  --lynx-text-secondary: #a8afb8;
-  --lynx-text-muted: #737b86;
-  --lynx-text-disabled: #4f5660;
-  --lynx-text-inverse: #050607;
-
-  --lynx-accent: #2f8cff;
-  --lynx-accent-hover: #61a8ff;
-  --lynx-accent-active: #1678e8;
-  --lynx-accent-subtle: #111f30;
-
-  --lynx-success: #35c46a;
-  --lynx-success-bg: #10291b;
-  --lynx-warning: #f2ad4b;
-  --lynx-warning-bg: #30230f;
-  --lynx-danger: #ff5f69;
-  --lynx-danger-bg: #321519;
-  --lynx-info: #58b8ff;
-  --lynx-info-bg: #10283b;
-
-  --lynx-terminal-bg: #030405;
-  --lynx-terminal-text: #e2e6eb;
+  --lynx-terminal-bg: var(--color-base);
+  --lynx-terminal-text: var(--color-text);
   --lynx-shadow-flyout: 0 8px 24px rgb(0 0 0 / 42%);
-  --lynx-focus-ring: 0 0 0 3px rgb(47 140 255 / 26%);
+  --lynx-focus-ring: 0 0 0 3px var(--color-accent-muted);
 }

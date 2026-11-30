@@ -1,4 +1,19 @@
 {
+  "app": {
+    "windows": [
+      {
+        "title": "LYNX Imager｜系统镜像烧录",
+        "visible": true,
+        "width": 1280,
+        "height": 768,
+        "minWidth": 1090,
+        "minHeight": 720,
+        "center": true,
+        "resizable": true,
+        "decorations": false
+      }
+    ]
+  },
   "bundle": {
     "resources": {
       "resources/runtime/windows-x86_64/openocd": "openocd",
