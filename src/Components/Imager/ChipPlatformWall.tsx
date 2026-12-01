@@ -3,6 +3,7 @@ import {
   drawTileWall,
   pointerPresence,
   tileAt,
+  wallCycle,
   wallRows,
   type WallItem,
   type WallPointer,
@@ -17,13 +18,17 @@ export function ChipPlatformWall({
   items,
   onPick,
   isDark,
+  paused,
 }: {
   items: WallItem[];
   onPick: (item: WallItem) => void;
   isDark: boolean;
+  paused: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pointer = useRef<WallPointer | null>(null);
+  const elapsedMs = useRef(0);
+  const resumeDemoAt = useRef(0);
   const hit = useRef<(point: { x: number; y: number }) => WallItem | undefined>(() => undefined);
   const pressed = useRef<{ item: WallItem; x: number; y: number } | null>(null);
 
@@ -36,15 +41,19 @@ export function ChipPlatformWall({
     const rows = wallRows(items);
 
     const scene = { width: 0, height: 0 };
-    const start = performance.now();
+    let previous: number | null = null;
     let frameId = 0;
-    function drawFrame(now: number) {
+    function drawFrame() {
+      const now = elapsedMs.current;
+      if (pointer.current && !pointer.current.active && now >= resumeDemoAt.current) {
+        pointer.current = null;
+      }
       const cursor = pointer.current;
       const tiles = drawTileWall(
         context,
         scene,
         rows,
-        (now - start) / 1000,
+        now / 1000,
         cursor && { x: cursor.x, y: cursor.y, presence: pointerPresence(cursor, now) },
         isDark
       );
@@ -59,16 +68,19 @@ export function ChipPlatformWall({
       canvas.width = Math.round(scene.width * density);
       canvas.height = Math.round(scene.height * density);
       context.setTransform(density, 0, 0, density, 0, 0);
-      drawFrame(performance.now());
+      drawFrame();
     }
     function animate(now: number) {
-      drawFrame(now);
+      if (previous !== null) elapsedMs.current += now - previous;
+      previous = now;
+      drawFrame();
       frameId = requestAnimationFrame(animate);
     }
     const resizeObserver = new ResizeObserver(resize);
     const visibilityObserver = new IntersectionObserver(([entry]) => {
       cancelAnimationFrame(frameId);
-      if (entry.isIntersecting) frameId = requestAnimationFrame(animate);
+      previous = null;
+      if (entry.isIntersecting && !paused) frameId = requestAnimationFrame(animate);
     });
     resize();
     resizeObserver.observe(canvas);
@@ -78,13 +90,17 @@ export function ChipPlatformWall({
       visibilityObserver.disconnect();
       cancelAnimationFrame(frameId);
     };
-  }, [items, isDark]);
+  }, [items, isDark, paused]);
 
   function move(event: PointerEvent<HTMLCanvasElement>) {
     if (event.pointerType === 'touch') return;
     const position = pointerPoint(event);
+    if (paused) {
+      event.currentTarget.style.cursor = hit.current(position) ? 'pointer' : '';
+      return;
+    }
     const last = pointer.current;
-    const now = performance.now();
+    const now = elapsedMs.current;
     pointer.current = last?.active
       ? { ...last, ...position }
       : { ...position, active: true, since: now, from: last ? pointerPresence(last, now) : 0 };
@@ -92,8 +108,11 @@ export function ChipPlatformWall({
   function leave() {
     const last = pointer.current;
     if (!last?.active) return;
-    const now = performance.now();
+    const now = elapsedMs.current;
     pointer.current = { ...last, active: false, since: now, from: pointerPresence(last, now) };
+    // Let the real pointer ease out before the next demo cursor enters.
+    const cycleMs = wallCycle * 1000;
+    resumeDemoAt.current = Math.ceil((now + 700) / cycleMs) * cycleMs;
   }
 
   return (

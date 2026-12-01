@@ -172,6 +172,7 @@ export function HostCardWriter({
       重新检测
     </button>
   );
+  if (step === 1) return null;
   return (
     <section className="card-writer" data-card-step={step} aria-label={heading}>
       {image && step === 2 && (

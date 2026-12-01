@@ -44,6 +44,9 @@ interface Props {
   snapshot: V2WriteSnapshot;
   task?: Task;
   busy: boolean;
+  confirmBlocker?: string;
+  devicePicker?: ReactNode;
+  reviewTarget?: object | null;
   saveRecipe?: ReactNode;
   onStart: (confirmed: true) => void;
   onBack: () => void;
@@ -335,25 +338,33 @@ function WriteReminder({
   );
 }
 
-function Confirm({ snapshot: s, busy, saveRecipe, onBack, onStart }: Props) {
+function Confirm({
+  snapshot: s,
+  busy,
+  confirmBlocker,
+  devicePicker,
+  reviewTarget,
+  saveRecipe,
+  onBack,
+  onStart,
+}: Props) {
   const wholeEmmc =
     s.eraseEmmcUserArea ?? /(?:瑞芯微主线 eMMC 整盘|Rockchip eMMC 完整镜像)/i.test(s.route);
   const reminderKey = wholeEmmc ? emmcEraseReminderKey : writeReminderKey;
   const f101Physical = s.chip.toUpperCase() === 'F101' && /物理|主线.*NOR/i.test(s.route);
-  const title = useRef<HTMLHeadingElement>(null);
   const actions = useRef<HTMLElement>(null);
-  const [showReminder, setShowReminder] = useState(false);
-  const [skipReminder, setSkipReminder] = useState(() => skipWriteReminder(reminderKey));
+  const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    title.current?.focus({ preventScroll: true });
+    scroll.current?.querySelector<HTMLElement>('h2[tabindex]')?.focus({ preventScroll: true });
   }, []);
+  const [reminder, setReminder] = useState<{ target: typeof reviewTarget } | null>(null);
+  const showReminder = reminder !== null && reminder.target === reviewTarget && !confirmBlocker;
+  const [skipReminder, setSkipReminder] = useState(() => skipWriteReminder(reminderKey));
   function back() {
     if (busy) return;
     onBack();
     requestAnimationFrame(() => {
-      const trigger =
-        document.querySelector<HTMLElement>('#v2-preflight:enabled') ??
-        document.querySelector<HTMLElement>('#v2-step-3:enabled');
+      const trigger = document.querySelector<HTMLElement>('#v2-step-3:enabled');
       trigger?.focus({ preventScroll: true });
     });
   }
@@ -364,18 +375,16 @@ function Confirm({ snapshot: s, busy, saveRecipe, onBack, onStart }: Props) {
       '系统镜像',
       <>
         <b>{basename(s.imagePath)}</b>
-        <small>{size(s.imageSize)}</small>
+        {s.imageSha256 && <small>{size(s.imageSize)}</small>}
       </>,
     ],
-    ['key', '镜像指纹', <Fingerprint key="image-fingerprint" value={s.imageSha256} />],
+    ['key', '镜像指纹', s.imageSha256 ? <Fingerprint value={s.imageSha256} /> : '—'],
     [
       'plug',
       '设备与模式',
       <>
-        <b>
-          {s.device} · {s.mode}
-        </b>
-        <small>{s.usb}</small>
+        <b>{s.device ? [s.device, s.mode].filter(Boolean).join(' · ') : '待选择'}</b>
+        {s.usb && <small>{s.usb}</small>}
       </>,
     ],
     ['list', '烧录路线', s.route],
@@ -418,16 +427,25 @@ function Confirm({ snapshot: s, busy, saveRecipe, onBack, onStart }: Props) {
     <div
       className="v2w-confirm"
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && !showReminder && !busy) {
+        if (
+          event.key === 'Escape' &&
+          !showReminder &&
+          !busy &&
+          !(
+            event.target instanceof Element &&
+            event.target.closest('input, select, textarea, details, dialog')
+          )
+        ) {
           event.preventDefault();
           back();
         }
       }}
     >
-      <div className="v2w-confirm-scroll">
+      <div className="v2w-confirm-scroll" ref={scroll}>
+        {devicePicker}
         <div className="v2w-layout v2w-confirm-layout">
           <section className="v2w-card v2w-confirm-panel" aria-labelledby="v2w-confirm-title">
-            <h2 id="v2w-confirm-title" ref={title} tabIndex={-1}>
+            <h2 id="v2w-confirm-title">
               <LynxIcon name="shield" size={24} />
               确认烧录
             </h2>
@@ -437,7 +455,7 @@ function Confirm({ snapshot: s, busy, saveRecipe, onBack, onStart }: Props) {
                 <strong>
                   {wholeEmmc
                     ? '将完整擦除目标 eMMC 用户区'
-                    : '即将写入 ' + s.device + ' 的 ' + s.storage}
+                    : '将写入' + (s.device ? ' ' + s.device + ' 的 ' : '目标设备的 ') + s.storage}
                 </strong>
                 <p>
                   {wholeEmmc ? '现有用户区分区和数据将被覆盖。' : '写入范围内的数据将被覆盖。'}
@@ -452,7 +470,7 @@ function Confirm({ snapshot: s, busy, saveRecipe, onBack, onStart }: Props) {
             <div className="v2w-ready">
               <LynxIcon name="list-check" size={20} />
               <div>
-                <b>已复核 USB 身份和文件指纹</b>
+                <b>烧录前将复核 USB 设备和文件指纹</b>
                 <p>提交后，烧录器将检查实际介质。</p>
               </div>
             </div>
@@ -472,6 +490,11 @@ function Confirm({ snapshot: s, busy, saveRecipe, onBack, onStart }: Props) {
         </div>
       </div>
       <footer className="v2w-confirm-actions" ref={actions}>
+        {confirmBlocker && (
+          <span className="v2w-confirm-status" role="status">
+            {confirmBlocker}
+          </span>
+        )}
         {skipReminder && (
           <button
             type="button"
@@ -487,15 +510,16 @@ function Confirm({ snapshot: s, busy, saveRecipe, onBack, onStart }: Props) {
           </button>
         )}
         <ToolButton icon="arrow-left" onClick={back} disabled={busy}>
-          返回修改
+          返回选镜像
         </ToolButton>
         <ToolButton
           icon="play"
           primary
-          disabled={busy}
+          id="v2-confirm-flash"
+          disabled={busy || !!confirmBlocker}
           onClick={() => {
             if (skipReminder) onStart(true);
-            else setShowReminder(true);
+            else setReminder({ target: reviewTarget });
           }}
         >
           {busy ? '正在复核…' : '确认烧录'}
@@ -504,9 +528,9 @@ function Confirm({ snapshot: s, busy, saveRecipe, onBack, onStart }: Props) {
       {showReminder && (
         <WriteReminder
           eraseTarget={wholeEmmc ? s.board || s.chip || '目标设备' : undefined}
-          onCancel={() => setShowReminder(false)}
+          onCancel={() => setReminder(null)}
           onConfirm={(remember) => {
-            setShowReminder(false);
+            setReminder(null);
             if (remember) {
               saveWriteReminder(reminderKey, true);
               setSkipReminder(true);
@@ -1153,16 +1177,18 @@ export function V2Write(props: Props) {
     );
   else if (task.status === 'success')
     body = (
-      <div className="v2w-layout v2w-done">
-        <Success
-          key={task.id}
-          task={task}
-          snapshot={snapshot}
-          scope={scope}
-          acceptance={acceptance}
-        />
-        <Summary snapshot={snapshot} task={task} />
-        <div className="v2w-success-actions">
+      <>
+        <div className="v2w-layout v2w-done">
+          <Success
+            key={task.id}
+            task={task}
+            snapshot={snapshot}
+            scope={scope}
+            acceptance={acceptance}
+          />
+          <Summary snapshot={snapshot} task={task} />
+        </div>
+        <div className="v2w-success-actions" role="group" aria-label="烧录完成操作">
           <ToolButton icon="add" primary onClick={onRetry}>
             烧录另一块板
           </ToolButton>
@@ -1175,7 +1201,7 @@ export function V2Write(props: Props) {
             导出日志
           </ToolButton>
         </div>
-      </div>
+      </>
     );
   else
     body = (

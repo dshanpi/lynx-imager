@@ -1,11 +1,12 @@
-// Motion Prompt #1-214 · MIT License (c) 2026 sadjjk · https://reactbits.dev/
-// Motion Prompt webfx easing and pointer path · MIT License (c) 2026 sadjjk.
+/*! Motion Prompt #1-214 · MIT License (c) 2026 sadjjk · https://reactbits.dev/
+ * Tile wall, webfx easing and cursor: https://motion.sadjjk.cn/api/v1/zh-Hans/e/1-214.txt
+ */
 
 const tileWidth = 92;
 const tileHeight = 58;
 const pitch = 104;
 const angle = (-12 * Math.PI) / 180;
-const cycle = 6.4;
+export const wallCycle = 6.4;
 const rowSteps = [2, 3, 2, 3, 2] as const;
 const rowOrder = [2, 1, 3, 0, 4];
 const cursorPath = [
@@ -51,7 +52,7 @@ export function pointerPresence(pointer: WallPointer, now: number) {
 }
 
 function demoPointer(time: number, { width, height }: Scene) {
-  const phase = time % cycle;
+  const phase = time % wallCycle;
   const index = cursorPath.findIndex(([at]) => at > phase);
   const start = cursorPath[Math.max(0, index - 1)];
   const end = cursorPath[Math.max(0, index)];
@@ -126,6 +127,27 @@ function drawItem(context: CanvasRenderingContext2D, item: WallItem, isDark: boo
   context.fillText(item.detail, -35, 23, 75);
 }
 
+function drawDemoCursor(context: CanvasRenderingContext2D, point: Point) {
+  context.save();
+  context.translate(point.x, point.y);
+  context.beginPath();
+  context.moveTo(0, 0);
+  context.lineTo(0, 17);
+  context.lineTo(4.5, 13);
+  context.lineTo(7.5, 19.5);
+  context.lineTo(10.5, 18.2);
+  context.lineTo(7.6, 11.8);
+  context.lineTo(13, 11.8);
+  context.closePath();
+  context.fillStyle = '#fff';
+  context.fill();
+  context.strokeStyle = '#16151b';
+  context.lineWidth = 1.3;
+  context.lineJoin = 'round';
+  context.stroke();
+  context.restore();
+}
+
 export function drawTileWall(
   context: CanvasRenderingContext2D,
   scene: Scene,
@@ -147,7 +169,7 @@ export function drawTileWall(
     const steps = rowSteps[r];
     const direction = r % 2 ? 1 : -1;
     const offset =
-      (direction * steps * pitch * time) / cycle +
+      (direction * steps * pitch * time) / wallCycle +
       cursor.presence * (cursor.x - scene.width / 2) * (0.12 + 0.07 * r);
     const y = (r - 2) * (tileHeight + 14);
     const first = Math.floor((-bounds - offset) / pitch);
@@ -182,5 +204,6 @@ export function drawTileWall(
     }
   });
   context.restore();
+  if (!pointer && cursor.presence > 0) drawDemoCursor(context, cursor);
   return tiles;
 }

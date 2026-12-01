@@ -71,7 +71,7 @@ def run(ui, fixtures):
     def pick(file,replace=False):
         ui.pick(str(file),'更换文件' if replace else '选择文件')
     def enabled():
-        return bool(ui.js("const b=document.querySelector('.v2-foot-actions button.v2-primary');return b&&!b.disabled"))
+        return bool(ui.js("const b=document.querySelector('.v2-foot-actions button.v2-primary, #v2-confirm-flash');return b&&!b.disabled"))
     def ready():
         ui.wait(enabled,'vendor route can continue')
     def blocked():
@@ -95,7 +95,7 @@ def run(ui, fixtures):
     route('主线 eMMC 整盘');pick(f['raw']);ui.text('选择或拖入配套 Loader');blocked()
     ui.save('rk-emmc-loader-required')
     ui.pick(str(f['loader']),'选择 Loader')
-    target();ui.text('核对 eMMC 覆盖范围');ready()
+    target();ui.text('将完整擦除目标 eMMC 用户区');ready()
     assert not ui.js("return document.querySelector('.vendor-detail input[type=checkbox]') !== null")
 
     board('nxp-imx','i.MX8MP-EVK','nxp')
@@ -154,7 +154,6 @@ def run(ui, fixtures):
         ready()
         if name=='rk-emmc':
             ui.js("localStorage.setItem('lynx-imager.skip-write-reminder.v1','1')")
-        ui.next()
         ui.text('确认烧录')
         ui.wait(lambda:ui.js("return !!document.querySelector('.v2w-confirm-panel')"),'vendor flash review')
         assert not ui.js("return document.querySelector('.v2w-confirm-actions .v2w-primary').disabled")

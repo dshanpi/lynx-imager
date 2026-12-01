@@ -528,7 +528,8 @@
   top: 50%;
   transform: translateY(-50%);
 }
-.studio-shell .maker-grid button:hover {
+.studio-shell .maker-grid button:hover,
+.studio-shell .maker-grid button[aria-pressed='true'] {
   border-color: var(--color-brand);
   background: var(--color-selected);
 }

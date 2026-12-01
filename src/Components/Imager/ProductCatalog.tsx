@@ -1,7 +1,6 @@
 import { useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { useReducedMotion } from 'framer-motion';
 import { LynxIcon } from '../../CoreUI';
 import { useTheme } from '../../Themes';
 import { ChipPlatformWall } from './ChipPlatformWall';
@@ -25,9 +24,11 @@ function updateTouchPress(event: PointerEvent<HTMLAnchorElement>) {
 export function ProductCatalog() {
   const [platform, setPlatform] = useState<Platform | null>(null);
   const [shopError, setShopError] = useState('');
+  const [listOpen, setListOpen] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const listToggle = useRef<HTMLButtonElement>(null);
   const section = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const reducedMotion = useReducedMotion();
   const { isDark } = useTheme();
 
   function chipButton(chip: string) {
@@ -47,8 +48,8 @@ export function ProductCatalog() {
     setShopError('');
     setPlatform(null);
     requestAnimationFrame(() => {
-      const button = keyboard || reducedMotion ? chipButton(chip.chip) : null;
-      if (keyboard) (button ?? title.current)?.focus({ preventScroll: true });
+      const button = listOpen ? chipButton(chip.chip) : null;
+      if (keyboard) (button ?? listToggle.current)?.focus({ preventScroll: true });
       button?.scrollIntoView({ block: 'nearest' });
     });
   }
@@ -126,18 +127,47 @@ export function ProductCatalog() {
           ))}
         </ul>
       ) : (
-        <div className="catalog-chip-browser" data-reduced-motion={Boolean(reducedMotion)}>
-          {!reducedMotion && (
+        <div className="catalog-chip-browser" data-view={listOpen ? 'list' : 'wall'}>
+          <div className="catalog-chip-tools">
+            {!listOpen && (
+              <button
+                type="button"
+                aria-label={paused ? '播放图块动画' : '暂停图块动画'}
+                title={paused ? '播放图块动画' : '暂停图块动画'}
+                onClick={() => setPaused(!paused)}
+              >
+                <LynxIcon name={paused ? 'play' : 'pause'} size={16} />
+              </button>
+            )}
+            <button
+              type="button"
+              ref={listToggle}
+              aria-label={listOpen ? '返回图块墙' : '按型号选择芯片'}
+              title={listOpen ? '返回图块墙' : '按型号选择芯片'}
+              aria-controls="catalog-chip-list"
+              aria-expanded={listOpen}
+              onClick={() => setListOpen(!listOpen)}
+            >
+              <LynxIcon name={listOpen ? 'board' : 'list'} size={16} />
+            </button>
+          </div>
+          {!listOpen && (
             <ChipPlatformWall
               items={chipTiles}
               isDark={isDark}
+              paused={paused}
               onPick={(item) => {
                 const chip = catalog.find(({ chip }) => chip === item.id);
                 if (chip) showProducts(chip, false);
               }}
             />
           )}
-          <ul className="catalog-chips" aria-label="芯片列表">
+          <ul
+            id="catalog-chip-list"
+            className="catalog-chips"
+            aria-label="芯片列表"
+            hidden={!listOpen}
+          >
             {catalog.map((chip) => (
               <li key={chip.chip}>
                 <button

@@ -31,6 +31,41 @@ def test_first_launch(page, results):
     results.append('首次启动欢迎页：关闭或刷新前保留引导，开始使用后下次直接进入工作台')
 
 
+def test_chip_wall(page, results):
+    wall = page.locator('.product-wall-canvas')
+    chip_list = page.get_by_role('list', name='芯片列表')
+    toggle = page.get_by_role('button', name='按型号选择芯片')
+    # Sample the centre scanline over several frames to check actual canvas motion.
+    frames_differ = """async canvas => {
+      const ctx = canvas.getContext('2d');
+      const sample = () => ctx.getImageData(0, Math.floor(canvas.height / 2), canvas.width, 1).data;
+      const before = sample();
+      for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
+      return sample().some((value, i) => value !== before[i]);
+    }"""
+    for preference in ('reduce', 'no-preference'):
+        page.emulate_media(reduced_motion=preference)
+        expect(wall).to_be_visible()
+        wall.scroll_into_view_if_needed()
+        toggle.focus()
+        expect(chip_list).to_be_hidden()
+        assert wall.evaluate(frames_differ), preference
+        page.get_by_role('button', name='暂停图块动画').press('Enter')
+        assert not wall.evaluate(frames_differ), preference
+        page.get_by_role('button', name='播放图块动画').press('Enter')
+        assert wall.evaluate(frames_differ), preference
+    page.emulate_media(reduced_motion='null')
+    toggle.press('Enter')
+    chip = chip_list.get_by_role('button', name='RK3576 瑞芯微')
+    chip.press('Enter')
+    expect(page.get_by_role('heading', name='RK3576 产品')).to_be_focused()
+    page.get_by_role('button', name='返回芯片平台').press('Enter')
+    expect(chip).to_be_focused()
+    page.get_by_role('button', name='返回图块墙').press('Enter')
+    expect(wall).to_be_visible()
+    results.append('工作台芯片图块墙在两种系统动画设置下均可播放和暂停，可通过键盘选择型号并返回')
+
+
 def test_mcp_service(page, results):
     activity = page.get_by_role('region', name='MCP 烧录活动')
     navigation = page.get_by_role('navigation', name='工作台导航')
@@ -280,6 +315,25 @@ def test_saved_platforms(page, results):
     expect(page.locator('#v2-step-1')).to_contain_text('Rockchip')
     expect(page.locator('#v2-step-2')).to_contain_text('DshanPI-A1')
     expect(header).to_have_text(topbar, use_inner_text=True)
+    page.locator('.vendor-switch').get_by_role('button', name='主线 eMMC 整盘').click()
+    for slot, path in [('loader', 'C:/qa/saved-a1-loader.bin'), ('image', 'C:/qa/saved-a1.img')]:
+        page.evaluate('p => pageFixture.nextFile = p', path)
+        page.locator(f'.vendor-file[data-imager-drop="{slot}"]').get_by_role('button').click()
+    page.wait_for_function("""JSON.parse(localStorage.getItem('lynx-imager.basic.local-files.v2') || '[]')
+      .some(f => f.path === 'C:/qa/saved-a1.img' && f.loaderPath === 'C:/qa/saved-a1-loader.bin')""")
+    page.reload()
+    home.click()
+    shortcuts.filter(has_text='DshanPI-A1').click()
+    page.locator('#v2-step-1').click()
+    page.locator('#v2-step-4').click()
+    review = page.get_by_role('region', name='确认烧录')
+    for text in ('DshanPI-A1', 'saved-a1.img', 'saved-a1-loader.bin', '瑞芯微主线 eMMC 整盘'):
+        expect(review).to_contain_text(text)
+    expect(page.locator('#v2-confirm-flash')).to_be_disabled()
+    page.locator('#v2-step-1').click()
+    page.locator('.maker-grid').get_by_role('button', name='全志').click()
+    expect(page.locator('#v2-step-3')).to_be_disabled()
+    expect(page.locator('#v2-step-4')).to_be_disabled()
     assert 'workbench_start_flash' not in page.evaluate('pageFixture.calls')
     home.click()
     expect(shortcuts).to_have_count(2)
@@ -298,7 +352,7 @@ def test_saved_platforms(page, results):
 
 def test_write(page, outcome, results, capture):
     """Drive the normal vendor flow; file inspection, USB, and progress are fixtures."""
-    next_step = page.locator('.v2-foot-actions .v2-primary')
+    next_step = page.locator('.v2-foot-actions .v2-primary, #v2-confirm-flash')
     page.locator('.maker-grid').get_by_role('button', name='瑞芯微', exact=True).click()
     page.locator('.target-families').get_by_role('button', name='RK35 系列').click()
     page.locator('[data-model="RK3588"]').click()
@@ -319,7 +373,7 @@ def test_write(page, outcome, results, capture):
         results.append('重开同一 RK3588 配置后自动恢复镜像，无需再次选文件')
     expect(next_step).to_be_enabled()
     next_step.click()
-    expect(page.locator('#v2-preflight')).to_be_disabled()
+    expect(page.locator('#v2-confirm-flash')).to_be_disabled()
     if outcome == 'success':
         area = page.get_by_role('region', name='检测设备')
         empty = area.get_by_text('未检测到烧录设备', exact=True)
@@ -371,7 +425,6 @@ def test_write(page, outcome, results, capture):
     expect(radios.first).to_be_checked()
     expect(next_step).to_be_enabled()
     capture('device-connection')
-    next_step.click()
     review = page.get_by_role('region', name='确认烧录')
     expect(review).to_be_visible()
     expect(page.locator('dialog[open]')).to_have_count(0)
@@ -430,8 +483,20 @@ def test_write(page, outcome, results, capture):
         finishedAt:150,progressPct:100,details:{writeState:'success',verifyState:status,
         bootVerifyState:'not_verified',outputTail:['QA_END']}})""", outcome)
     if outcome=='success':
-        expect(page.locator('.v2w-success-actions')).to_be_visible()
+        actions = page.get_by_role('group', name='烧录完成操作')
+        buttons = actions.get_by_role('button')
+        expect(buttons).to_have_count(3)
+        pane = page.locator('.v2w-done')
+        before = actions.bounding_box()
+        for at_end in (False, True):
+            pane.evaluate('(el, end) => { el.scrollTop = end ? el.scrollHeight : 0 }', at_end)
+            for button in buttons.all():
+                expect(button).to_be_in_viewport(ratio=1)
+            after = actions.bounding_box()
+            assert before and after and abs(before['y'] - after['y']) <= 1, (before, after)
+            assert pane.evaluate('el => el.getBoundingClientRect().bottom') <= after['y'] + 1
         expect(page.get_by_text('烧写完成，启动待验证',exact=True)).to_be_visible()
+        pane.evaluate('el => { el.scrollTop = 0 }')
         capture('flash-success')
         page.locator('.v2w-success-actions').get_by_role('button',name='查看任务报告').click()
         expect(page.locator('.imager-records')).to_contain_text('qa-flash')
@@ -482,7 +547,7 @@ def test_emmc_families(page, results, capture):
                     expect(page.locator('input[value="vendor"]')).to_be_enabled()
                 else:
                     expect(page.locator('.vendor-switch')).to_contain_text('主线 eMMC 整盘')
-                page.locator('#v2-step-1').click()
+                page.locator('#v2-step-2').click()
                 page.get_by_role('button', name='返回型号列表').click()
                 checked.add(model)
         assert len(checked) == expected_count, (vendor, checked)
@@ -527,7 +592,7 @@ def test_target_matrix(page, results):
                     expect(reader_next).to_be_disabled()
             else:
                 expect(next_step).to_be_disabled()
-            page.locator('#v2-step-1').click()
+            page.locator('#v2-step-2').click()
             expect(option).to_have_attribute('aria-pressed', 'true')
     assert not blocked, f'已选择受支持介质却不能继续：{blocked}'
     results.append(f'{len(expected)} 个芯片、{sum(map(len, expected.values()))} 种可用组合：板名留空进入选镜像，返回后目标一致，其余介质禁用')
@@ -557,6 +622,83 @@ def test_rk_file_drops(page):
         drop(image, 'C:/qa/' + name)
         expect(image.locator('strong')).to_have_text(name)
         expect(loader.locator('strong')).to_have_text('rk-ram-loader.bin')
+
+    page.evaluate("""() => {
+        const slow = pageFixture.slowImage = {path:'C:/qa/slow.img', reads:0};
+        slow.pending = new Promise(resolve => { slow.finish = resolve });
+        pageFixture.nextFile = slow.path;
+        pageFixture.usb = [{key:'1:2',flasherKind:'openrockcli',vid:0x2207,pid:0x350e,
+            bus:1,port:'2',mode:'maskrom',chip:'RK3576',dfuAlternates:[]}];
+    }""")
+    image.get_by_role('button', name='更换文件').click()
+    page.wait_for_function('pageFixture.slowImage.reads === 1')
+    hint = page.locator('.flash-next-hint')
+    expect(hint).to_contain_text('正在后台预读镜像')
+    drop(loader, 'C:/qa/replacement-loader.bin')
+    expect(loader.locator('strong')).to_have_text('replacement-loader.bin')
+    call_start = page.evaluate('pageFixture.calls.length')
+    page.get_by_role('button', name='下一步：设备连接').click()
+    device = page.locator('.vi-device').first
+    device.click()
+    expect(device.get_by_role('radio')).to_be_checked()
+    expect(page.get_by_role('button', name='下一步：确认烧写')).to_have_count(0)
+    review = page.get_by_role('region', name='确认烧录')
+    expect(review).to_contain_text('slow.img')
+    start = page.locator('.v2w-confirm-actions .v2w-primary')
+    expect(start).to_be_disabled()
+    expect(page.get_by_role('button', name='返回选镜像')).to_be_enabled()
+    page.evaluate("pageFixture.usb.push({...pageFixture.usb[0],key:'1:3',port:'3'})")
+    page.get_by_role('button', name='重新检测', exact=True).click()
+    second = page.locator('.vi-device').nth(1)
+    second.click()
+    expect(review).to_contain_text('1:3')
+    page.locator('#v2-step-2').click()
+    expect(page.locator('[data-medium="eMMC"]')).to_have_attribute('aria-pressed', 'true')
+    page.locator('#v2-step-1').click()
+    maker = page.locator('.maker-grid').get_by_role('button', name='瑞芯微')
+    expect(maker).to_have_attribute('aria-pressed', 'true')
+    page.locator('#v2-step-2').click()
+    expect(page.get_by_role('heading', name='RK3576 · 目标存储')).to_be_visible()
+    page.locator('#v2-step-3').click()
+    expect(image.locator('strong')).to_have_text('slow.img')
+    expect(loader.locator('strong')).to_have_text('replacement-loader.bin')
+    page.locator('#v2-step-1').click()
+    maker.click()
+    page.locator('#v2-step-4').click()
+    expect(second.get_by_role('radio')).to_be_checked()
+    expect(review).to_contain_text('1:3')
+    expect(start).to_be_disabled()
+    page.evaluate('pageFixture.slowImage.finish()')
+    expect(start).to_be_enabled()
+    expect(review.locator('.v2w-fingerprint code')).to_have_text('1a' * 32)
+    expect(review).to_contain_text('1:3')
+    expect(start).to_be_in_viewport(ratio=1)
+    assert device.bounding_box()['y'] < review.bounding_box()['y']
+    assert page.evaluate('pageFixture.slowImage.reads') == 1
+    calls = page.evaluate('i => pageFixture.calls.slice(i)', call_start)
+    assert not {'imager_file_identity', 'imager_inspect_vendor_image', 'workbench_start_flash'}.intersection(calls), calls
+    start.click()
+    expect(page.get_by_role('dialog', name='确认烧录 eMMC？')).to_be_visible()
+    page.evaluate("""() => {
+        pageFixture.usb.pop();
+        return window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {
+          event:'usb-hotplug', payload:{event:'left',port:3,busId:1,vendorId:0x2207,productId:0x350e}
+        });
+    }""")
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    expect(review).to_contain_text('1:2')
+    expect(start).to_be_enabled()
+    # A file that becomes unreadable after review must still block the write.
+    page.evaluate('pageFixture.unreadableFile = pageFixture.slowImage.path')
+    start.click()
+    page.get_by_role('dialog').get_by_role('button', name='擦除并烧录').click()
+    expect(page.locator('body')).to_contain_text('测试文件不可读取')
+    assert page.evaluate('pageFixture.slowImage.reads') == 2
+    assert 'workbench_start_flash' not in page.evaluate('i => pageFixture.calls.slice(i)', call_start)
+    page.evaluate('pageFixture.unreadableFile = null')
+    page.locator('#v2-step-3').click()
+    expect(hint).to_contain_text('镜像预读完成')
+    page.evaluate('delete pageFixture.slowImage')
 
 
 def test_pages(page, results, capture):
@@ -689,7 +831,7 @@ def test_pages(page, results, capture):
     test_emmc_families(page, results, capture)
     test_target_matrix(page, results)
     # Reproduce the RC3 picker path without entering an EVB or board alias.
-    next_step = page.locator('.v2-foot-actions .v2-primary')
+    next_step = page.locator('.v2-foot-actions .v2-primary, #v2-confirm-flash')
     page.locator('.target-vendors').get_by_role('button', name='瑞芯微').click()
     page.locator('.target-families').get_by_role('button', name='RK35 系列').click()
     page.locator('[data-model="RK3576"]').click()
@@ -858,15 +1000,15 @@ def test_pages(page, results, capture):
                 rows.nth(i).click()
                 expect(rows.nth(i).get_by_role('radio')).to_be_checked()
                 expect(page.locator('.vi-device input:checked')).to_have_count(1)
-                expect(page.locator('#v2-preflight')).to_be_enabled()
+                expect(page.locator('#v2-confirm-flash')).to_be_enabled()
                 expect(page.locator('.r3-connect-facts')).to_contain_text('USB 端口 9.'+str(i+3))
             expect(page.locator('.vi-port-path code')).to_be_hidden()
             capture('windows-f101-selected')
             page.locator('.vi-bar').get_by_role('button',name='重新检测').click()
             expect(rows.first.get_by_role('radio')).to_be_checked()
-            expect(page.locator('#v2-preflight')).to_be_enabled()
+            expect(page.locator('#v2-confirm-flash')).to_be_enabled()
             assert 'workbench_save_device' not in page.evaluate('pageFixture.calls')
-            page.locator('.v2-foot-actions').get_by_role('button',name='上一步').click()
+            page.get_by_role('button',name='返回选镜像').click()
             results.append('F101 两个同型号 USB 设备按端口单选，重检后保留所选端口')
             results.append('重开 F101 后自动恢复镜像与 RAM Loader，重新校验后可直接进入设备连接')
             results.append('F101 主线 SPI NOR：镜像分析、清单布局、RAM FES 组件及返回焦点')
@@ -1221,6 +1363,7 @@ if __name__=='__main__':
         try:
             page.goto(url)
             test_first_launch(page, report['checks'])
+            test_chip_wall(page, report['checks'])
             test_factory_batch(page, report['checks'])
             test_mcp_service(page, report['checks'])
             test_saved_platforms(page, report['checks'])

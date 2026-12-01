@@ -458,9 +458,20 @@ export function SystemImageReview(props: V2SystemPickerProps) {
         expectedBytes: reference.applicationBytes,
         sha256: comparison.result.applicationSha256,
       };
-    onReviewReady(ready, ready ? evidence : undefined);
+    onReviewReady(
+      ready,
+      ready ? evidence : undefined,
+      problem ||
+        (needsRam && report && loader.report?.sha256 === report.sha256
+          ? '请分别选择系统镜像和配套的 RAM Loader。'
+          : '')
+    );
   }, [
     ready,
+    problem,
+    needsRam,
+    report,
+    loader.report,
     onReviewReady,
     manual.path,
     manual.reference,

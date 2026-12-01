@@ -135,39 +135,41 @@ def connections(ui,fixtures):
     ui.usb('none')
     ui.next()
     ui.text('未检测到烧录设备')
-    assert ui.js("return document.querySelector('#v2-preflight').disabled")
+    assert ui.js("return document.querySelector('#v2-confirm-flash').disabled")
     ui.save('device-waiting')
     ui.usb('allwinner',count=2)
     ui.click('.vi-devices button','重新检测')
     ui.text('核对已连接的下载设备')
-    assert ui.js("return document.querySelectorAll('.vi-device').length===2 && document.querySelector('.vi-device input').checked && !document.querySelector('#v2-preflight').disabled")
+    assert ui.js("return document.querySelectorAll('.vi-device').length===2 && document.querySelector('.vi-device input').checked && !document.querySelector('#v2-confirm-flash').disabled")
     ui.save('device-multiple')
     ui.selectUsb()
     ui.text('核对已连接的下载设备')
     ui.save('device-ready')
-    ui.next()
     ui.text('确认烧录')
     # Same VID/PID on another port or bus, as well as an unrelated USB identity,
     # must not discard the confirmed selection. Wait for each event's DOM delivery.
     for vid,bus,port in [(0x1f3a,1,3),(0x1f3a,2,2),(0x2207,1,2)]:
         ui.events('usb-hotplug',{'event':'left','vendorId':vid,'productId':0xefe8,'busId':bus,'port':port})
         ui.web.js("const done=arguments[arguments.length-1]; setTimeout(done,200)",asynchronous=True)
-        assert ui.js("return document.querySelector('.v2-basic').dataset.step==='4' && !!document.querySelector('.v2w-confirm-panel')")
+        assert ui.js("return document.querySelector('.v2-basic').dataset.step==='3' && !!document.querySelector('.vi-device:has(input:checked)')")
+    ui.click('#v2-confirm-flash')
+    ui.text('核对设备与备份')
+    ui.usb('none')
     ui.events('usb-hotplug',{'event':'left','vendorId':0x1f3a,'productId':0xefe8,'busId':1,'port':2})
-    ui.text('目标 USB 已断开')
-    assert ui.js("""return document.querySelector('.v2-basic').dataset.step==='3' &&
-        document.querySelectorAll('.v2w-preflight-error button').length===1 &&
-        !document.querySelector('#v2-preflight, .vi-bar') && !window.__imagerSimulation.lastId""")
-    ui.click('.v2w-preflight-error button','重新检测设备')
+    ui.wait(lambda: ui.js("""return document.querySelector('.v2-basic').dataset.step==='3' &&
+        !document.querySelector('.v2w-write-reminder[open]') && document.querySelector('#v2-confirm-flash').disabled &&
+        !window.__imagerSimulation.lastId"""), 'unplug cancels confirmation')
+    ui.usb('allwinner')
+    ui.click('.vi-devices button','重新检测')
     ui.text('核对已连接的下载设备')
-    assert ui.js("return document.querySelector('.vi-device input').checked && !document.querySelector('#v2-preflight').disabled")
+    assert ui.js("return document.querySelector('.vi-device input').checked && !document.querySelector('#v2-confirm-flash').disabled")
 
     native_images.prepare_f101(ui,fixtures)
     # An RK downloader is physically present, but the F101 scan must not offer it.
     ui.usb('rockchip')
     ui.next()
     ui.text('未检测到烧录设备')
-    assert ui.js("return !document.querySelector('.vi-device') && document.querySelector('#v2-preflight').disabled && document.querySelector('#v2-step-4').disabled")
+    assert ui.js("return !document.querySelector('.vi-device') && document.querySelector('#v2-confirm-flash').disabled")
     ui.usb('allwinner',count=2,bound=False)
     ui.js("window.__imagerSimulation.usb.push({key:'3:1',flasherKind:'openrockcli',chip:'RK3588',mode:'loader',vid:0x2207,pid:0x350b,bus:3,port:'1'})")
     ui.click('.vi-devices button','重新检测')
@@ -176,7 +178,7 @@ def connections(ui,fixtures):
     second='.vi-device:has([title$="10.3"])'
     ui.click(second)
     ui.text('核对已连接的下载设备')
-    assert ui.js("return !document.querySelector('#v2-preflight').disabled && document.querySelectorAll('.vi-device input:checked').length===1 && !window.__imagerSimulation.calls.some(c=>c.cmd==='workbench_save_device')")
+    assert ui.js("return !document.querySelector('#v2-confirm-flash').disabled && document.querySelectorAll('.vi-device input:checked').length===1 && !window.__imagerSimulation.calls.some(c=>c.cmd==='workbench_save_device')")
     ui.save('device-selected')
     # A manual choice follows the physical port when identical devices swap order.
     ui.js("window.__imagerSimulation.usb.reverse()")
@@ -185,10 +187,9 @@ def connections(ui,fixtures):
     wait(lambda: ui.js("return document.querySelector('.vi-device input').checked && document.querySelector('.vi-device [title]').title.endsWith('10.3')"),'selected port retained after reordering')
     ui.click('.vi-device:has([title$="10.2"])')
     ui.text('核对已连接的下载设备')
-    assert ui.js("return !document.querySelector('#v2-preflight').disabled && document.querySelectorAll('.vi-device input:checked').length===1")
+    assert ui.js("return !document.querySelector('#v2-confirm-flash').disabled && document.querySelectorAll('.vi-device input:checked').length===1")
     ui.click(second)
     ui.text('核对已连接的下载设备')
-    ui.next()
     ui.text('确认烧录')
     assert ui.js("return window.__imagerSimulation.calls.filter(c=>c.cmd==='imager_resolve_flash_target').at(-1).args.usbBinding==='location:libusb:1:10.3' && !window.__imagerSimulation.calls.some(c=>c.cmd==='workbench_save_device')")
     assert not native_images.submissions(ui)

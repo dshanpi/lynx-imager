@@ -194,7 +194,7 @@ mockIPC(
         }
         return;
       case 'plugin:app|version':
-        return '0.1.0-rc.14';
+        return '0.1.0-rc.15';
       case 'get_system_proxy':
         return null;
       case 'plugin:updater|check':
@@ -229,6 +229,8 @@ mockIPC(
         return;
       case 'workbench_list_devices':
         return qa.devices;
+      case 'imager_resolve_flash_target':
+        return { ...args, id: 17, boardUid: 'imager-usb:' + args.usbBinding };
       case 'workbench_list_projects':
         return qa.projects || [];
       case 'gateway_channel_status':
@@ -250,6 +252,10 @@ mockIPC(
         }
         return qa.usb.filter((d) => d.flasherKind === args.kind);
       case 'imager_file_identity':
+        if (args.path === qa.slowImage?.path) {
+          qa.slowImage.reads++;
+          await qa.slowImage.pending;
+        }
         if (args.path === qa.unreadableFile) throw Error('测试文件不可读取');
         if (args.path.endsWith('/zephyr.bin'))
           return { sizeBytes: 5946116, sha256: '3c'.repeat(32) };

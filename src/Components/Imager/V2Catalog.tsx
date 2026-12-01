@@ -169,6 +169,7 @@ function RecentFiles({
   );
 }
 export interface V2SystemPickerProps {
+  hidden?: boolean;
   memoryScope: string;
   onRestore: (image: string, loader: string) => void;
   board: V2Board;
@@ -190,7 +191,7 @@ export interface V2SystemPickerProps {
   loaderIdentity: Identity | null;
   loaderError?: string;
   onChooseLoader: () => void;
-  onReviewReady: (ready: boolean, evidence?: ImageReviewEvidence) => void;
+  onReviewReady: (ready: boolean, evidence?: ImageReviewEvidence, problem?: string) => void;
   vendorControls?: ReactNode;
   vendorTitle?: string;
 }
@@ -315,7 +316,7 @@ export function V2SystemPicker(props: V2SystemPickerProps) {
   const isAw = board.chipVendor === 'allwinner';
   const imageRole = isAw ? awRouteText[props.route]?.[1] || '系统镜像' : '系统镜像';
   return (
-    <div className="v2c-layout v2c-system-layout image-desk">
+    <div className="v2c-layout v2c-system-layout image-desk" hidden={props.hidden}>
       <header className="image-desk-title">
         <h2>选择系统镜像</h2>
         <div className="image-target-summary" aria-label="烧录目标">

@@ -21,7 +21,8 @@ test('LYNX Imager exposes four visible steps and the flashing and MCP workspaces
   assert.match(source, /aria-label=\{platformOnly \? '配置步骤' : '烧录步骤'\}/);
   assert.match(source, /if \(!choice\) return null/);
   assert.match(source, /useState<BasicStep>\(initialPlatform \? 2 : 1\)/);
-  assert.match(source.replace(/\s/g, ''), /step===4&&!cardReader&&board&&target&&[<(]/);
+  assert.match(source, /devicePicker=\{\s*step === 3/);
+  assert.doesNotMatch(source, /下一步：确认烧写/);
 });
 
 test('LYNX light and dark use matching action and flash fills', async () => {

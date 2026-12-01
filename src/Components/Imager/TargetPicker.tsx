@@ -33,6 +33,7 @@ interface Props {
   onBoardName: (name: string) => void;
   onOpenReader: () => void;
   manufacturer: string | null;
+  showManufacturers: boolean;
   onManufacturer: (id: string | null) => void;
 }
 const mediaHints = ['串行 NOR 闪存', '串行 NAND 闪存', '板载多媒体存储', '可移除存储卡'];
@@ -84,10 +85,11 @@ export function V2BoardPicker({
   onBoardName,
   onOpenReader,
   manufacturer,
+  showManufacturers,
   onManufacturer,
 }: Props) {
   const saved = models.find((m) => m.name === choice?.model);
-  const browsing = manufacturer !== null;
+  const browsing = !showManufacturers && manufacturer !== null;
   const [detectedVendor, setDetectedVendor] = useState('');
   const vendorId = manufacturer ?? saved?.vendor ?? 'allwinner';
   const vendor = manufacturers.find((v) => v.id === vendorId)!;
@@ -97,6 +99,12 @@ export function V2BoardPicker({
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const manual = useRef(false);
+  useEffect(() => {
+    if (showManufacturers) {
+      setQuery('');
+      setSeriesOnly(false);
+    }
+  }, [showManufacturers]);
   useEffect(() => {
     if (!active || choice || browsing) return;
     let disposed = false;
@@ -141,7 +149,7 @@ export function V2BoardPicker({
   const part = models.find((m) => m.name === model);
   const change = (v: string, f: string, m = '') => {
     manual.current = true;
-    if (v !== vendorId || f !== family || m !== model) onChoice(null);
+    if (v !== manufacturer || f !== family || m !== model) onChoice(null);
     setQuery('');
     onManufacturer(v);
     setFamily(f);
@@ -209,10 +217,6 @@ export function V2BoardPicker({
             onChange={(e) => {
               manual.current = true;
               setQuery(e.target.value);
-              if (e.target.value && model) {
-                onChoice(null);
-                setModel('');
-              }
             }}
           />
           <kbd>{/Mac/i.test(navigator.userAgent) ? '⌘ K' : 'Ctrl K'}</kbd>
@@ -224,7 +228,12 @@ export function V2BoardPicker({
             <button
               key={v.id}
               aria-label={v.name}
-              onClick={() => change(v.id, Object.keys(v.families)[0])}
+              aria-pressed={v.id === manufacturer}
+              onClick={() =>
+                v.id === manufacturer
+                  ? change(v.id, family, model)
+                  : change(v.id, Object.keys(v.families)[0])
+              }
             >
               <span className={'maker-art maker-' + v.id} aria-hidden="true">
                 {makerMarks[v.id] ? <img alt="" src={makerMarks[v.id]} /> : <b>{v.brand}</b>}
@@ -250,8 +259,6 @@ export function V2BoardPicker({
                 onManufacturer(null);
                 setQuery('');
                 setSeriesOnly(false);
-                setModel('');
-                onChoice(null);
               }}
             >
               <LynxIcon name="arrow-left" size={16} /> 所有厂商

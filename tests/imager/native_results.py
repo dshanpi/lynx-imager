@@ -12,7 +12,6 @@ def confirm_screen(ui, fixtures):
     ui.usb('allwinner')
     ui.next()
     ui.selectUsb()
-    ui.next()
     ui.text('确认烧录')
     wait(lambda: ui.js("return !!document.querySelector('.v2w-confirm-panel')"), 'flash review')
     assert not ui.js("return document.querySelector('.v2w-confirm-actions .v2w-primary').disabled")
@@ -47,7 +46,7 @@ def run(ui, fixtures):
     for value in ('simulated-f101-system.img', 'board-ram-loader.img', '1f3a:efe8', 'location:libusb:1:10.2'):
         ui.text(value)
     assert ui.js("""return document.querySelectorAll('.v2w-preflight-error button').length===1 &&
-        !document.querySelector('#v2-preflight, .vi-bar') &&
+        !document.querySelector('#v2-confirm-flash, .vi-bar') &&
         !window.__imagerSimulation.calls.some(c=>c.cmd==='workbench_start_flash')""")
     ui.save('flash-preflight-offline')
     ui.click('.v2w-preflight-error button','重新检测设备')
@@ -56,7 +55,7 @@ def run(ui, fixtures):
     ui.click('.vi-bar button','重新检测')
     ui.selectUsb()
     ui.text('核对已连接的下载设备')
-    assert ui.js("return !document.querySelector('#v2-preflight').disabled")
+    assert ui.js("return !document.querySelector('#v2-confirm-flash').disabled")
 
     digest = confirm_screen(ui, fixtures)
     start(ui)

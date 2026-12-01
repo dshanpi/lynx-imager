@@ -23,6 +23,8 @@ export interface V2InterfaceProps {
   routeLabel: string;
   vendorTarget?: ReactNode;
   fixedDeviceId?: number | null;
+  initialDevice?: WorkbenchDevice;
+  initialUsb?: WorkbenchFlasherDevice;
   onTargetChange: (profile: WorkbenchDevice | null, usb: WorkbenchFlasherDevice | null) => void;
   onOpenPorts: () => void;
   onDetected?: (count: number | null) => void;
@@ -64,6 +66,8 @@ export function V2Interface({
   routeLabel,
   vendorTarget,
   fixedDeviceId,
+  initialDevice,
+  initialUsb,
   onTargetChange,
   onOpenPorts,
   onDetected,
@@ -73,7 +77,8 @@ export function V2Interface({
   const platform = LINUX_CHIP_VENDORS.find((p) => p.value === board.chipVendor)!;
   const [options, setOptions] = useState<UsbOption[]>([]);
   const [profiles, setProfiles] = useState<WorkbenchDevice[]>([]);
-  const [requestedPath, setRequestedPath] = useState<string | null>(null);
+  const [requestedPath, setRequestedPath] = useState(initialDevice?.flasherPath ?? null);
+  const previousUsb = useRef(initialUsb);
   const [probedPath, setProbedPath] = useState('');
   const [picked, setPicked] = useState('');
   const [loading, setLoading] = useState(false);
@@ -196,7 +201,13 @@ export function V2Interface({
             selectUsb(null);
           }
           if (!selection.current) {
-            const next = retained ?? choices.find((choice) => choice.selectable);
+            const previousPort = previousUsb.current;
+            previousUsb.current = undefined;
+            const next =
+              retained ??
+              (previousPort &&
+                choices.find((choice) => choice.selectable && sameUsb(choice.usb, previousPort))) ??
+              choices.find((choice) => choice.selectable);
             if (next) selectUsb(next);
           }
           setProfiles(saved);
@@ -414,7 +425,7 @@ export function V2Interface({
   return (
     <section className="r3-connect" aria-label="设备连接">
       <header className="r3-heading">
-        <h2>
+        <h2 tabIndex={-1}>
           <LynxIcon name="plug" size={20} />
           {title}
         </h2>
@@ -426,8 +437,8 @@ export function V2Interface({
       </header>
       <div className="r3-connect-columns">
         {renderDevices}
-        <section className="r3-connect-facts">
-          {usb && <h3>连接详情</h3>}
+        <details className="r3-connect-facts">
+          <summary>{usb ? '连接详情' : '如何进入下载模式'}</summary>
           {usb ? (
             <dl>
               {[
@@ -445,14 +456,11 @@ export function V2Interface({
               ))}
             </dl>
           ) : (
-            <details>
-              <summary>如何进入下载模式</summary>
-              <ol>
-                <li>使用数据线连接开发板的 USB 下载口。</li>
-                <li>按板级说明进入 {board.mode} 模式，等待自动识别。</li>
-                <li>核对选中的 USB 端口，然后进入下一步。</li>
-              </ol>
-            </details>
+            <ol>
+              <li>使用数据线连接开发板的 USB 下载口。</li>
+              <li>按板级说明进入 {board.mode} 模式，等待自动识别。</li>
+              <li>选择 USB 端口，在下方核对烧录信息。</li>
+            </ol>
           )}
           {usb && (
             <details className="vi-port-path">
@@ -460,7 +468,7 @@ export function V2Interface({
               <code>{usb.key}</code>
             </details>
           )}
-        </section>
+        </details>
       </div>
       {vendorTarget}
     </section>

@@ -66,7 +66,7 @@ def local(ui, board):
 
 
 def next_enabled(ui, expected):
-    ui.wait(lambda:ui.js("return document.querySelector('.v2-foot-actions .v2-primary')?.disabled === arguments[0]",not expected),
+    ui.wait(lambda:ui.js("return document.querySelector('.v2-foot-actions .v2-primary, #v2-confirm-flash')?.disabled === arguments[0]",not expected),
             "Next " + ("enabled" if expected else "blocked"))
 
 
@@ -111,7 +111,6 @@ def review_target(ui):
     ui.usb("allwinner")
     ui.next()
     ui.selectUsb()
-    ui.next()
     ui.text("确认烧录")
     ui.click(".v2w-confirm-actions .v2w-primary")
     ui.text("核对设备与备份")
@@ -192,14 +191,12 @@ def run(ui, fixtures):
     ui.usb("allwinner")
     ui.next()
     ui.selectUsb()
-    ui.next()
     ui.text("设备或发布文件已变化，请重新预检。")
     assert ui.js("return !window.__imagerSimulation.calls.some(c=>c.cmd==='workbench_firmware_prepare')")
     assert not submissions(ui)
     ui.fixture("workbench_firmware_download", bound_candidate)
-    ui.click('.v2w-preflight-error button','重新检测设备')
+    ui.click('.v2-engine-error button','重新检测设备')
     ui.selectUsb()
-    ui.next()
     ui.text("确认烧录")
     ui.click(".v2w-confirm-actions .v2w-primary")
     ui.text("核对设备与备份")
