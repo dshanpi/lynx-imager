@@ -13,6 +13,7 @@ const qa = (window.pageFixture = {
   failDiagnostics: false,
   failSettings: false,
   stationEndpoint: null,
+  mcpStartupPort: JSON.parse(sessionStorage.qaMcpStartupPort ?? 'null'),
   stationToken: null,
   stationLanEnabled: sessionStorage.qaMcpLanEnabled === 'true',
   stationLanEndpoint: null,
@@ -48,6 +49,7 @@ mockIPC(
         return { recipes: qa.stationRecipes, ports: qa.stationPorts, reservedPorts: qa.stationReserved,
           busy: qa.stationBusy, lastProduct: qa.lastProduct ?? '', batch: qa.stationBatch, batchCapacity: qa.batchCapacity,
           endpoint: qa.stationEndpoint, token: qa.stationToken, lanEnabled: qa.stationLanEnabled,
+          mcpStartupPort: qa.mcpStartupPort, mcpStartupError: null,
           lanEndpoint: qa.stationLanEndpoint, lanError: null };
       case 'station_recipe':
         if (args.createOnly && Object.hasOwn(qa.stationRecipes, args.recipe.name))
@@ -58,6 +60,16 @@ mockIPC(
         return qa.stationCandidates[args.recipe] ?? [];
       case 'station_recent_single_ports':
         return qa.recentSinglePorts ?? [];
+      case 'hardware_safety_status':
+        return { busy: qa.stationBusy.length > 0, activities: qa.stationBusy };
+      case 'station_clear_user_data':
+        if (qa.stationBusy.length || qa.stationBatch) throw Error('请等待当前任务结束');
+        if (args.scope !== 'ports') {
+          qa.stationJobs = []; qa.agentJobs = []; qa.tasks = []; qa.recentSinglePorts = [];
+        }
+        if (args.scope !== 'history') qa.stationPorts = {};
+        if (args.scope === 'all') qa.stationRecipes = {};
+        return;
       case 'station_port': {
         const { name, recipe, binding, enabled, agentFlash, agentBind, createOnly } = args.setup;
         if (qa.stationBusy.includes(name) || qa.stationReserved.includes(name)) throw Error('端口正在使用');
@@ -125,6 +137,10 @@ mockIPC(
         qa.stationToken = args.enable ? 'qa-test-token-' + args.port : null;
         qa.stationLanEndpoint = qa.stationLanEnabled && args.enable
           ? 'http://192.168.50.10:' + args.port + '/mcp' : null;
+        return;
+      case 'station_mcp_startup':
+        qa.mcpStartupPort = args.port;
+        sessionStorage.qaMcpStartupPort = JSON.stringify(args.port);
         return;
       case 'station_mcp_lan':
         qa.stationLanEnabled = args.enabled;
@@ -366,6 +382,10 @@ mockIPC(
       case 'diagnostics_get_status':
         if (qa.failDiagnostics) throw Error('test diagnostics unavailable');
         return { enabled: false, state: 'disabled', pendingCount: 0 };
+      case 'diagnostics_set_enabled':
+        return { enabled: args.enabled, state: args.enabled ? 'enabled' : 'disabled', pendingCount: 0 };
+      case 'cloud_sync_set_enabled':
+        return { enabled: args.enabled, state: args.enabled ? 'enabled' : 'disabled' };
       case 'cloud_sync_get_status':
         return { enabled: false, state: 'disabled' };
       case 'plugin:opener|open_url':

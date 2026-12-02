@@ -20,6 +20,7 @@ use rmcp::{
 };
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
+    num::NonZeroU16,
     time::Duration,
 };
 use tokio::net::TcpListener;
@@ -407,33 +408,63 @@ async fn start_lan(app: &AppHandle, port: u16, token: &str) -> Result<Listener, 
 }
 
 #[tauri::command]
+pub async fn station_mcp_startup(app: AppHandle, port: Option<NonZeroU16>) -> Result<(), String> {
+    let _control = state(&app).1.lock().await;
+    let mut s = lock(&app)?;
+    let mut config = s.config.clone();
+    config.mcp_startup_port = port;
+    s.save(config)?;
+    s.mcp_startup_error = None;
+    Ok(())
+}
+
+pub(crate) fn restore_on_startup(app: &AppHandle) -> Result<(), String> {
+    let port = lock(app)?.config.mcp_startup_port;
+    if let Some(port) = port {
+        tauri::async_runtime::block_on(async {
+            let _control = state(app).1.lock().await;
+            if let Err(error) = start_server(app, port.get()).await {
+                lock(app)?.mcp_startup_error = Some(error.clone());
+                return Err(error);
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn station_mcp(app: AppHandle, enable: bool, port: u16) -> Result<(), String> {
     let _control = state(&app).1.lock().await;
-    if !enable {
-        let server = {
-            let mut s = lock(&app)?;
-            let server = s.server.take();
-            if let Some(server) = &server {
-                server.local.cancel.cancel();
-                if let Some(lan) = &server.lan {
-                    lan.cancel.cancel();
-                }
-            }
-            s.last_client = None;
-            s.last_rejection = None;
-            server
-        };
-        if let Some(server) = server {
-            if let Some(lan) = server.lan {
-                lan.stop().await;
-            }
-            server.local.stop().await;
-        }
-        activity_changed(&app);
-        return Ok(());
+    if enable {
+        return start_server(&app, port).await;
     }
+    let server = {
+        let mut s = lock(&app)?;
+        let server = s.server.take();
+        if let Some(server) = &server {
+            server.local.cancel.cancel();
+            if let Some(lan) = &server.lan {
+                lan.cancel.cancel();
+            }
+        }
+        s.last_client = None;
+        s.last_rejection = None;
+        server
+    };
+    if let Some(server) = server {
+        if let Some(lan) = server.lan {
+            lan.stop().await;
+        }
+        server.local.stop().await;
+    }
+    activity_changed(&app);
+    Ok(())
+}
+
+async fn start_server(app: &AppHandle, port: u16) -> Result<(), String> {
     let lan_enabled = {
-        let s = lock(&app)?;
+        let s = lock(app)?;
         if s.server.is_some() {
             return Ok(());
         }
@@ -443,23 +474,35 @@ pub async fn station_mcp(app: AppHandle, enable: bool, port: u16) -> Result<(), 
         .await
         .map_err(|e| format!("无法监听本机端口 {port}：{e}"))?;
     let port = listener.local_addr().map_err(err)?.port();
+    {
+        let mut s = lock(app)?;
+        if s.config.mcp_startup_port.is_some() && s.config.mcp_startup_port != NonZeroU16::new(port)
+        {
+            let mut config = s.config.clone();
+            config.mcp_startup_port = NonZeroU16::new(port);
+            s.save(config)?;
+        }
+    }
     let token = hex::encode(rand::random::<[u8; 32]>());
-    let local = serve(&app, listener, &token, None)?;
+    let local = serve(app, listener, &token, None)?;
     let (lan, lan_error) = if lan_enabled {
-        match start_lan(&app, port, &token).await {
+        match start_lan(app, port, &token).await {
             Ok(lan) => (Some(lan), None),
             Err(error) => (None, Some(error)),
         }
     } else {
         (None, None)
     };
-    lock(&app)?.server = Some(Server {
+    let mut s = lock(app)?;
+    s.mcp_startup_error = None;
+    s.server = Some(Server {
         local,
         lan,
         token,
         lan_error,
     });
-    activity_changed(&app);
+    drop(s);
+    activity_changed(app);
     Ok(())
 }
 
@@ -524,9 +567,10 @@ mod tests {
     }
 
     #[test]
-    fn lan_is_off_for_old_settings_and_an_opt_in_survives_reopening() {
+    fn old_settings_keep_mcp_options_off_and_saved_options_survive_reopening() {
         let legacy: Config = serde_json::from_str(r#"{"recipes":{},"ports":{}}"#).unwrap();
         assert!(!legacy.mcp_lan_enabled);
+        assert!(legacy.mcp_startup_port.is_none());
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("station.sqlite");
         let station = Station::open(&path).unwrap();
@@ -536,6 +580,7 @@ mod tests {
             .unwrap()
             .save(Config {
                 mcp_lan_enabled: true,
+                mcp_startup_port: NonZeroU16::new(18766),
                 ..legacy
             })
             .unwrap();
@@ -543,6 +588,7 @@ mod tests {
         let reopened = Station::open(&path).unwrap();
         let settings = reopened.0.lock().unwrap();
         assert!(settings.config.mcp_lan_enabled);
+        assert_eq!(settings.config.mcp_startup_port, NonZeroU16::new(18766));
         assert!(settings.server.is_none());
     }
 }

@@ -57,6 +57,8 @@ export interface StationSnapshot {
   };
   endpoint: string | null;
   token: string | null;
+  mcpStartupPort: number | null;
+  mcpStartupError: string | null;
   lanEnabled: boolean;
   lanEndpoint: string | null;
   lanError: string | null;
@@ -95,7 +97,10 @@ export interface StationActivity {
   lastRejection: { port: string; reason: string; at: number } | null;
   jobs: StationJob[];
 }
+export type StationClearScope = 'history' | 'ports' | 'all';
+
 export interface StationCommands {
+  station_clear_user_data: IpcCommandSpec<{ scope: StationClearScope }, void>;
   station_activity: IpcCommandSpec<Record<string, never>, StationActivity>;
   station_recipe: IpcCommandSpec<{ recipe: StationRecipe; createOnly?: boolean }, void>;
   station_state: IpcCommandSpec<Record<string, never>, StationSnapshot>;
@@ -127,5 +132,6 @@ export interface StationCommands {
   station_batch_reduce: IpcCommandSpec<{ slots: number; expectedSlots: number }, void>;
   station_batch_stop: IpcCommandSpec<Record<string, never>, void>;
   station_mcp: IpcCommandSpec<{ enable: boolean; port: number }, void>;
+  station_mcp_startup: IpcCommandSpec<{ port: number | null }, void>;
   station_mcp_lan: IpcCommandSpec<{ enabled: boolean }, void>;
 }

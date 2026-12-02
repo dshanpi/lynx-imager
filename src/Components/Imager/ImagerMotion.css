@@ -29,7 +29,6 @@
     :where(
       .studio-window-controls button,
       .studio-rail nav button,
-      .studio-flyout button,
       .settings-rail button,
       .single-steps button
     ) {
@@ -124,10 +123,6 @@
     transition: background-color var(--action-paint-time) ease-out;
   }
 
-  .imager-studio .studio-flyout {
-    transform-origin: right top;
-  }
-
   .imager-studio .batch-chip-menu[data-above='true'] {
     --popover-offset: 4px;
     transform-origin: left bottom;
@@ -137,7 +132,7 @@
     transform-origin: left top;
   }
 
-  .imager-studio details[open] > :is(.studio-flyout, .batch-chip-menu) {
+  .imager-studio details[open] > .batch-chip-menu {
     animation: imager-popover-in var(--panel-enter-time) var(--action-ease-out);
   }
 
@@ -229,7 +224,7 @@
 
   #root
     .imager-studio
-    :is(button, .studio-pill, .batch-chip-picker summary):active:not(
+    :is(button, .batch-chip-picker summary):active:not(
       :disabled,
       [aria-disabled='true'],
       .copy-feedback

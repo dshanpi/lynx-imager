@@ -986,7 +986,31 @@
     "updatePartitionFailed": "更新分割區失敗"
   },
   "settings": {
+    "userGuide": "使用說明",
+    "maintenance": {
+      "working": "處理中…",
+      "title": "資料管理",
+      "summary": "設定、記錄與連接埠",
+      "defaults": "還原預設設定",
+      "defaultsHint": "還原外觀、語言、USB 選項及核對提醒，關閉雲端同步、診斷回報、MCP 隨軟體啟動和區域網路存取。保留燒錄資料。",
+      "history": "清空燒錄記錄",
+      "historyHint": "刪除工作歷程、燒錄明細、啟動驗收記錄與最近使用的映像路徑。保留連接埠綁定與燒錄設定。",
+      "ports": "清空 USB 連接埠綁定",
+      "portsHint": "解除所有 USB 連接埠綁定並撤銷對應的 Agent 燒錄和切換設定授權。保留記錄與燒錄設定。",
+      "all": "全部清空",
+      "allHint": "刪除燒錄記錄、最近的映像路徑、連接埠綁定與授權，以及已儲存的平台和燒錄設定。保留軟體偏好與磁碟上的映像檔。",
+      "restore": "還原",
+      "clear": "清空",
+      "irreversible": "此操作無法復原。",
+      "confirmRestore": "確認還原",
+      "confirmClear": "確認清空",
+      "busy": "請等燒錄工作結束後再操作。",
+      "restored": "已還原預設設定。",
+      "cleared": "已完成「{{action}}」。",
+      "failed": "清理未完成：{{error}}"
+    },
     "studio": {
+      "maintenanceHint": "還原偏好設定，或清除此電腦上的燒錄資料。",
       "general": "一般",
       "about": "關於與支援",
       "back": "返回工作台",

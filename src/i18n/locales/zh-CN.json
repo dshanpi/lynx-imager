@@ -1043,7 +1043,31 @@
     "updatePartitionFailed": "更新分区失败"
   },
   "settings": {
+    "userGuide": "使用帮助",
+    "maintenance": {
+      "working": "正在处理…",
+      "title": "数据管理",
+      "summary": "设置、记录与端口",
+      "defaults": "恢复默认设置",
+      "defaultsHint": "恢复默认外观、语言、USB 选项及核对提醒，关闭云同步、诊断上报、MCP 随软件启动和局域网访问。保留烧录数据。",
+      "history": "清空烧录记录",
+      "historyHint": "删除任务历史、烧录明细、启动验收记录和最近使用的镜像路径。保留端口绑定及烧录配置。",
+      "ports": "清空 USB 端口绑定",
+      "portsHint": "解除全部 USB 端口绑定，同时撤销对应的 Agent 烧录和配置切换授权。保留记录及烧录配置。",
+      "all": "全部清空",
+      "allHint": "删除烧录记录、最近使用的镜像路径、端口绑定及授权，以及已保存的平台和烧录配置。保留软件偏好和磁盘上的镜像文件。",
+      "restore": "恢复",
+      "clear": "清空",
+      "irreversible": "此操作无法撤销。",
+      "confirmRestore": "确认恢复",
+      "confirmClear": "确认清空",
+      "busy": "请等待烧录任务结束后再操作。",
+      "restored": "已恢复默认设置。",
+      "cleared": "已完成「{{action}}」。",
+      "failed": "清理未完成：{{error}}"
+    },
     "studio": {
+      "maintenanceHint": "恢复偏好设置，或清理这台电脑上的烧录数据。",
       "general": "常规",
       "about": "关于与支持",
       "back": "返回工作台",

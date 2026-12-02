@@ -253,6 +253,10 @@ pub(crate) fn restore_history(app: &AppHandle, workbench: &WorkbenchState) -> Re
         }
     }
     let mut station = lock(app)?;
+    // A settings cleanup may have retired the legacy records while we read them.
+    if station.config.single_ports_migrated {
+        return Ok(());
+    }
     let mut config = station.config.clone();
     for binding in bindings {
         binding.insert(&mut config);

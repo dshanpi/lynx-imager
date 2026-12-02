@@ -68,7 +68,7 @@ interface StationPanelProps {
   onOpenHistory: () => void;
   initialActor?: string;
   activity: ReturnType<typeof useStationActivity>;
-  mcpPort: string;
+  mcpPort: string | undefined;
   onMcpPortChange: (port: string) => void;
 }
 export function StationPanel({

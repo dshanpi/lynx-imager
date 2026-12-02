@@ -41,6 +41,8 @@ const reviewedFocusCounts = new Map([
   // Settings opens on click. Its close button receives initial focus, and the
   // palette and settings return focus to their respective openers on dismissal.
   ['src/Settings/Settings.tsx', 2],
+  // Explicitly opening a data-management confirmation places focus on Cancel.
+  ['src/Settings/DataManagement.tsx', 1],
   ['src/Themes/Components/ThemeViewer.tsx', 1],
   ['src/main.tsx', 1],
   // Explicit Tab at a modal boundary and an explicit clipboard copy fallback.
@@ -57,8 +59,6 @@ const reviewedFocusCounts = new Map([
   ['src/Components/Imager/SavedPlatformActions.tsx', 3],
   // Clearing the history filters returns focus to the search input.
   ['src/Components/Imager/StationHistory.tsx', 1],
-  // Escape closes the navigation menu and returns focus to its summary.
-  ['src/Components/Imager/StudioHeader.tsx', 1],
   // Explicit Ctrl+K on the visible board picker focuses its search box.
   ['src/Components/Imager/TargetPicker.tsx', 1],
   // Opening the port editor from the list moves keyboard focus to its heading.

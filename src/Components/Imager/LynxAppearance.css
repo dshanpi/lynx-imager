@@ -14,7 +14,7 @@
   .imager-wordmark strong {
     color: var(--color-text);
   }
-  .studio-header :is(.studio-pill, .studio-gear),
+  .studio-header .studio-gear,
   .studio-shell :is(.method-actions button, .v2-foot-actions button) {
     border-radius: var(--radius-element);
   }

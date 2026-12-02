@@ -127,6 +127,9 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     diagnostics::start(app.handle().clone());
     // 启动 USB 设备插拔监听（事件驱动设备扫描，替代前端轮询）
     ch347::device_notifier::start(app.handle().clone());
+    if let Err(error) = crate::station::mcp::restore_on_startup(app.handle()) {
+        log::warn!("Could not start the configured MCP listener: {error}");
+    }
     log::info!("LYNX_LIFECYCLE_SETUP_READY");
     Ok(())
 }

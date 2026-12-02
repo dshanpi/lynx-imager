@@ -986,7 +986,31 @@
     "updatePartitionFailed": "파티션 업데이트 실패"
   },
   "settings": {
+    "userGuide": "사용 안내",
+    "maintenance": {
+      "working": "처리 중…",
+      "title": "데이터 관리",
+      "summary": "설정, 기록 및 포트",
+      "defaults": "기본 설정 복원",
+      "defaultsHint": "화면, 언어, USB 옵션 및 확인 알림을 초기화하고 클라우드 동기화, 진단 보고, MCP 자동 시작 및 LAN 접근을 끕니다. 플래싱 데이터는 유지됩니다.",
+      "history": "플래싱 기록 삭제",
+      "historyHint": "작업 기록, 플래싱 세부 정보, 부팅 검증 기록 및 최근 이미지 경로를 삭제합니다. 포트 연결 및 플래싱 설정은 유지됩니다.",
+      "ports": "USB 포트 연결 초기화",
+      "portsHint": "모든 USB 포트 연결을 해제하고 해당 Agent의 플래싱 및 설정 전환 권한을 취소합니다. 기록 및 플래싱 설정은 유지됩니다.",
+      "all": "플래싱 데이터 전체 삭제",
+      "allHint": "기록, 최근 이미지 경로, 포트 연결 및 권한, 저장된 플랫폼과 플래싱 설정을 삭제합니다. 환경 설정과 디스크의 이미지 파일은 유지됩니다.",
+      "restore": "복원",
+      "clear": "삭제",
+      "irreversible": "이 작업은 되돌릴 수 없습니다.",
+      "confirmRestore": "복원 확인",
+      "confirmClear": "삭제 확인",
+      "busy": "플래싱 작업이 끝난 후 다시 시도하세요.",
+      "restored": "기본 설정을 복원했습니다.",
+      "cleared": "완료: {{action}}.",
+      "failed": "삭제를 완료하지 못했습니다: {{error}}"
+    },
     "studio": {
+      "maintenanceHint": "환경 설정을 복원하거나 이 컴퓨터의 플래싱 데이터를 삭제합니다.",
       "general": "일반",
       "about": "정보 및 지원",
       "back": "작업 화면으로",

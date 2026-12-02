@@ -3,6 +3,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
 import { LynxIcon, type LynxIconName } from '../../CoreUI/LynxIcon/LynxIcon';
 import { CopyFeedbackButton } from '../../CoreUI/CopyFeedbackButton';
+import { emmcEraseReminderKey, writeReminderKey } from '../../Settings/settingsStore';
 import { formatErrorMessage } from '../../Utils';
 import { formatLinuxBytes } from '../Workbench/linuxWorkbenchModel';
 import { ended, stateName, type useBasicTask } from './BasicTask';
@@ -234,14 +235,11 @@ function Stages({ task }: { task?: Task }) {
     </ol>
   );
 }
-const writeReminderKey = 'lynx-imager.skip-write-reminder.v1';
-const emmcEraseReminderKey = 'lynx-imager.skip-emmc-erase-reminder.v1';
-
-function skipWriteReminder(key: string) {
+function skipWriteReminder(key: string, fallback = false) {
   try {
     return localStorage.getItem(key) === '1';
   } catch {
-    return false;
+    return fallback;
   }
 }
 
@@ -518,7 +516,7 @@ function Confirm({
           id="v2-confirm-flash"
           disabled={busy || !!confirmBlocker}
           onClick={() => {
-            if (skipReminder) onStart(true);
+            if (skipWriteReminder(reminderKey, skipReminder)) onStart(true);
             else setReminder({ target: reviewTarget });
           }}
         >

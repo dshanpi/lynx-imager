@@ -149,12 +149,10 @@
     width: 28px;
   }
 }
-.studio-header .studio-pill,
 .studio-header .studio-gear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
   height: 34px;
   border-radius: 20px;
   background: var(--color-surface);
@@ -163,16 +161,6 @@
   color: var(--color-text);
   font-size: 13px;
   font-weight: 600;
-}
-.studio-header .studio-pill {
-  padding: 0 16px;
-  cursor: pointer;
-  list-style: none;
-}
-.studio-pill::-webkit-details-marker {
-  display: none;
-}
-.studio-header .studio-gear {
   width: 34px;
   padding: 0;
   flex-shrink: 0;
@@ -182,40 +170,8 @@
   color: var(--color-brand);
   border-color: var(--color-brand);
 }
-.studio-header :is(button, summary):hover {
+.studio-header button:hover {
   background: var(--color-surface);
-}
-.studio-menu {
-  position: relative;
-}
-.studio-flyout {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 7px);
-  z-index: 5;
-  min-width: 185px;
-  padding: 6px;
-  border: 1px solid var(--color-border);
-  border-radius: 14px;
-  background: var(--color-surface);
-  box-shadow: 0 12px 32px #20191425;
-}
-.studio-flyout button {
-  display: flex;
-  align-items: center;
-  text-align: left;
-  gap: 10px;
-  width: 100%;
-  background: transparent;
-  color: var(--color-text);
-  border: 0;
-  padding: 9px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-.studio-flyout button:hover,
-.studio-flyout button[aria-current] {
-  background: var(--color-selected);
 }
 .studio-main {
   overflow: visible;
@@ -1713,12 +1669,6 @@
   }
 }
 @media (max-width: 495px) {
-  .studio-shell .station-spread {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .station-spread > .studio-rail {
-    display: none;
-  }
   .home-heading h1 {
     font-size: 24px;
   }

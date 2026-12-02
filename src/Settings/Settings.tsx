@@ -2,7 +2,16 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { handleDialogKey } from '../CoreUI/dialogKeys';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { AppSettings, loadSettings, saveSettings } from './settingsStore';
+import {
+  AppSettings,
+  emmcEraseReminderKey,
+  forgetLastImagePath,
+  getDefaultSettings,
+  loadSettings,
+  saveSettings,
+  writeReminderKey,
+} from './settingsStore';
+import { DataManagement, type MaintenanceAction } from './DataManagement';
 // 烧录设置区块已隐藏（legacy Allwinner 烧录相关），以下导入暂未使用；恢复时取消注释
 // import { POST_FLASH_ACTION_OPTIONS, type PostFlashAction, type FlashMode } from '../Domain/flash';
 // import { FLASH_MODE_LABELS } from '../FlashManager/Types';
@@ -28,6 +37,7 @@ import {
   getUpdateAssetSize,
   getUpdateStrategy,
   isUpdateVersionSkipped,
+  resetSkippedUpdateVersion,
   skipUpdateVersion,
   type UpdateStrategy,
 } from '../Services/AutoUpdater';
@@ -54,6 +64,7 @@ const categories = [
     icon: 'list',
     title: 'settings.diagnostics.title',
   },
+  { id: 'maintenance', icon: 'history', title: 'settings.maintenance.title' },
   { id: 'about', icon: 'info', title: 'settings.studio.about' },
 ] as const;
 
@@ -72,6 +83,8 @@ interface SettingsProps {
   onAuthExpired: () => void;
   onClose: () => void;
   onSettingsChange: (settings: AppSettings) => void;
+  hardwareBusy: boolean;
+  onMaintenance: (action: MaintenanceAction) => void;
 }
 
 interface OriginalUIState {
@@ -89,6 +102,8 @@ export const Settings: React.FC<SettingsProps> = ({
   onAuthExpired,
   onClose,
   onSettingsChange,
+  hardwareBusy,
+  onMaintenance,
 }) => {
   const { t, i18n } = useTranslation();
   const reducedMotion = useReducedMotion();
@@ -206,44 +221,71 @@ export const Settings: React.FC<SettingsProps> = ({
     handleChange(effectiveVariant === 'dark' ? 'themeIdDark' : 'themeIdLight', themeId);
   };
 
-  const handleSave = async () => {
+  const handleSave = async (restore = false) => {
     if (!settings || !originalUIState || saving) return;
+    const next = restore
+      ? {
+          ...getDefaultSettings(),
+          firstLaunchComplete: settings.firstLaunchComplete,
+          lastImagePath: settings.lastImagePath,
+        }
+      : settings;
     setSaving(true);
     setSaveError(null);
     setSaveSuccess(null);
     try {
-      if (cloudSync && cloudSync.enabled !== savedCloudSyncEnabled) {
+      if (restore) {
+        const hardware = await invokeCommand('hardware_safety_status');
+        if (hardware.busy) throw new Error(t('settings.maintenance.busy'));
+        await invokeCommand('station_mcp_startup', { port: null });
+        await invokeCommand('station_mcp_lan', { enabled: false });
+      }
+      if (restore || (cloudSync && cloudSync.enabled !== savedCloudSyncEnabled)) {
         const status = await invokeCommand('cloud_sync_set_enabled', {
-          enabled: cloudSync.enabled,
+          enabled: !restore && Boolean(cloudSync?.enabled),
         });
         setCloudSync(status);
         setSavedCloudSyncEnabled(status.enabled);
       }
       let reporting = diagnostics;
-      if (diagnostics && diagnostics.enabled !== savedDiagnosticsEnabled) {
+      if (restore || (diagnostics && diagnostics.enabled !== savedDiagnosticsEnabled)) {
         const status = await invokeCommand('diagnostics_set_enabled', {
-          enabled: diagnostics.enabled,
+          enabled: !restore && Boolean(diagnostics?.enabled),
         });
         setDiagnostics(status);
         setSavedDiagnosticsEnabled(status.enabled);
         reporting = status;
       }
-      const backendChanged = settings.usbBackend !== originalUIState.usbBackend;
-      if (backendChanged) await efexService.setUsbBackend(settings.usbBackend);
+      const backendChanged = next.usbBackend !== originalUIState.usbBackend;
+      if (backendChanged) await efexService.setUsbBackend(next.usbBackend);
       try {
-        await saveSettings(settings);
+        await saveSettings(next);
       } catch (error) {
         if (backendChanged) await efexService.setUsbBackend(originalUIState.usbBackend);
         throw error;
       }
-      onSettingsChange(settings);
+      onSettingsChange(next);
       setOriginalUIState({
-        language: settings.language,
-        themeMode: settings.themeMode,
-        themeIdDark: settings.themeIdDark,
-        themeIdLight: settings.themeIdLight,
-        usbBackend: settings.usbBackend,
+        language: next.language,
+        themeMode: next.themeMode,
+        themeIdDark: next.themeIdDark,
+        themeIdLight: next.themeIdLight,
+        usbBackend: next.usbBackend,
       });
+      if (restore) {
+        setSettings(next);
+        await i18n.changeLanguage(next.language);
+        setThemeMode(next.themeMode);
+        setThemeId(next.themeIdDark, 'dark');
+        setThemeId(next.themeIdLight, 'light');
+        localStorage.removeItem(writeReminderKey);
+        localStorage.removeItem(emmcEraseReminderKey);
+        resetSkippedUpdateVersion();
+        setUpdateInfo(null);
+        onMaintenance('defaults');
+        setSaveSuccess(i18n.t('settings.maintenance.restored'));
+        return;
+      }
       setSaveSuccess(
         reporting
           ? t('settings.saveSucceeded', {
@@ -266,6 +308,29 @@ export const Settings: React.FC<SettingsProps> = ({
         // Keep the last known state when even the local status command is unavailable.
       }
       setSaveError(t('settings.saveFailed', { error: message }));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleMaintenance = async (action: MaintenanceAction) => {
+    if (!settings || saving || hardwareBusy) return;
+    if (action === 'defaults') return handleSave(true);
+    setSaving(true);
+    setSaveError(null);
+    setSaveSuccess(null);
+    try {
+      await invokeCommand('station_clear_user_data', { scope: action });
+      onMaintenance(action);
+      if (action !== 'ports') {
+        await forgetLastImagePath();
+        setSettings({ ...settings, lastImagePath: null });
+      }
+      setSaveSuccess(
+        t('settings.maintenance.cleared', { action: t('settings.maintenance.' + action) })
+      );
+    } catch (error) {
+      setSaveError(t('settings.maintenance.failed', { error: formatErrorMessage(error) }));
     } finally {
       setSaving(false);
     }
@@ -516,6 +581,7 @@ export const Settings: React.FC<SettingsProps> = ({
     device: String(settings.usbBackend || 'auto').toUpperCase(),
     cloud: t('settings.studio.cloudHint'),
     diagnostics: t('settings.studio.diagnosticsHint'),
+    maintenance: t('settings.maintenance.summary'),
     about: 'v' + appVersion,
   };
 
@@ -578,6 +644,18 @@ export const Settings: React.FC<SettingsProps> = ({
                       </span>
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      void openUrl('https://github.com/dshanpi/lynx-imager').catch((error) =>
+                        setSaveError(formatErrorMessage(error))
+                      );
+                    }}
+                  >
+                    <LynxIcon className="category-symbol" name="book" size={20} />
+                    <strong>{t('settings.userGuide')}</strong>
+                  </button>
                 </nav>
               </aside>
               <section className="studio-settings-body">
@@ -782,6 +860,9 @@ export const Settings: React.FC<SettingsProps> = ({
                     )}
                   </div>
 
+                  {section === 'maintenance' && (
+                    <DataManagement busy={hardwareBusy} onConfirm={handleMaintenance} />
+                  )}
                   <div className="settings-section" hidden={section !== 'diagnostics'}>
                     <h3>{t('settings.diagnostics.title')}</h3>
                     <label className="settings-item">
@@ -1051,6 +1132,11 @@ export const Settings: React.FC<SettingsProps> = ({
                   </div>
                 </div>
 
+                {saving && section === 'maintenance' && (
+                  <div className="settings-save-message" role="status">
+                    {t('settings.maintenance.working')}
+                  </div>
+                )}
                 {saveError && (
                   <div
                     data-testid="settings-save-error"
@@ -1069,28 +1155,30 @@ export const Settings: React.FC<SettingsProps> = ({
                     {saveSuccess}
                   </div>
                 )}
-                <div className="settings-footer">
-                  <motion.button
-                    className="settings-btn settings-btn-secondary"
-                    onClick={handleClose}
-                    disabled={saving}
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    transition={{ duration: 0.1 }}
-                  >
-                    {t('settings.cancel')}
-                  </motion.button>
-                  <motion.button
-                    className="settings-btn settings-btn-primary"
-                    onClick={handleSave}
-                    disabled={saving}
-                    whileHover={{ scale: saving ? 1 : 1.02 }}
-                    whileTap={{ scale: saving ? 1 : 0.98 }}
-                    transition={{ duration: 0.1 }}
-                  >
-                    {saving ? t('settings.saving') : t('settings.save')}
-                  </motion.button>
-                </div>
+                {section !== 'maintenance' && (
+                  <div className="settings-footer">
+                    <motion.button
+                      className="settings-btn settings-btn-secondary"
+                      onClick={handleClose}
+                      disabled={saving}
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.98 }}
+                      transition={{ duration: 0.1 }}
+                    >
+                      {t('settings.cancel')}
+                    </motion.button>
+                    <motion.button
+                      className="settings-btn settings-btn-primary"
+                      onClick={() => handleSave()}
+                      disabled={saving}
+                      whileHover={{ scale: saving ? 1 : 1.02 }}
+                      whileTap={{ scale: saving ? 1 : 0.98 }}
+                      transition={{ duration: 0.1 }}
+                    >
+                      {saving ? t('settings.saving') : t('settings.save')}
+                    </motion.button>
+                  </div>
+                )}
               </section>
             </motion.div>
           </motion.div>

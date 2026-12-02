@@ -9,8 +9,8 @@ import { StudioHeader } from './Components/Imager/StudioHeader';
 import { useCustomWindow, WindowControls } from './Components/Imager/WindowControls';
 import { FlashHome } from './Components/Imager/FlashHome';
 import { FirstLaunchIntro } from './Components/Imager/FirstLaunchIntro';
-import { defaultMcpPort } from './Components/Imager/mcpConnection';
 import {
+  clearImagerHistory,
   platformId,
   mergeSingleTargets,
   readSingleTargets,
@@ -36,7 +36,6 @@ import './Themes/FlatUI.css';
 import './Themes/LynxLightPages.css';
 import i18n from './i18n';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import { scheduleAutomaticUpdateCheck } from './Services/AutoUpdater';
 import { installDiagnosticReporter } from './Services/DiagnosticReporter';
 import { invokeCommand, subscribeEvent } from './Platform/IPC';
@@ -125,7 +124,7 @@ const AppContent: React.FC = () => {
   useEffect(() => writeSavedPlatforms(platforms), [platforms]);
   useEffect(() => writeSingleTargets(singleTargets), [singleTargets]);
   const [historyActor, setHistoryActor] = useState('');
-  const [mcpPort, setMcpPort] = useState(defaultMcpPort);
+  const [mcpPort, setMcpPort] = useState<string>();
   const activity = useStationActivity();
   const live = activity.data?.jobs.filter((j) => j.finished === null) ?? [];
   const current = live[0];
@@ -218,6 +217,7 @@ const AppContent: React.FC = () => {
     '--color-chart-memory': currentColors.subtext0,
   } as React.CSSProperties;
   const [settingsVisible, setSettingsVisible] = useState(false);
+  const [stationRevision, setStationRevision] = useState(0);
   const [hardwareBlockMessage, setHardwareBlockMessage] = useState('');
   // 当前登录用户（null 表示未登录）。登录结果经 auth-login-result 事件回传。
   const [authUser, setAuthUser] = useState<AuthUserInfo | null>(null);
@@ -355,15 +355,6 @@ const AppContent: React.FC = () => {
     setQuick(false);
     setPage('single');
   }
-  async function switchAppearance() {
-    const mode = isDark ? 'light' : 'dark';
-    try {
-      await saveSettings({ ...(await loadSettings()), themeMode: mode });
-      setThemeMode(mode);
-    } catch (e) {
-      setHardwareBlockMessage(String(e));
-    }
-  }
   const wizardVisible = page === 'single' && !quick;
   const windowControls = appWindow && (
     <WindowControls
@@ -382,46 +373,7 @@ const AppContent: React.FC = () => {
         settingsOpen={!!settings}
         disabled={settings?.saving}
         onSettings={settings?.onClose ?? handleSettingsClick}
-      >
-        {navigation.flatMap((group) =>
-          group.pages.map(([key, icon]) => (
-            <button
-              key={key}
-              aria-label={workspaceNames[key]}
-              aria-current={!settings && key === page ? 'page' : undefined}
-              disabled={settings?.saving}
-              onClick={() => {
-                settings?.onClose();
-                goToWorkspace(key);
-              }}
-            >
-              <LynxIcon name={icon} size={20} />
-              <span>{workspaceNames[key]}</span>
-              {key === 'ai' && live.length > 0 && <b className="nav-count">{live.length}</b>}
-            </button>
-          ))
-        )}
-        <button
-          disabled={settings?.saving}
-          onClick={() => {
-            settings?.onClose();
-            void switchAppearance();
-          }}
-        >
-          <LynxIcon name="desktop" size={20} />
-          {isDark ? '切换浅色' : '切换深色'}
-        </button>
-        <button
-          onClick={() => {
-            void openUrl('https://github.com/dshanpi/lynx-imager').catch((e) =>
-              setHardwareBlockMessage(String(e))
-            );
-          }}
-        >
-          <LynxIcon name="book" size={20} />
-          使用帮助
-        </button>
-      </StudioHeader>
+      />
     );
   }
   const mcpStatus = activity.error
@@ -456,7 +408,7 @@ const AppContent: React.FC = () => {
                         key={key}
                         aria-current={key === page ? 'page' : undefined}
                         onClick={() => goToWorkspace(key)}
-                        title={key === 'ai' ? mcpStatus : undefined}
+                        title={key === 'ai' ? mcpStatus : workspaceNames[key]}
                       >
                         {key === page && (
                           // Motion Prompt #1-022 · MIT License (c) 2026 Shohei Ohtaki · https://showheyohtaki.github.io/motion-prompt/#060
@@ -530,7 +482,7 @@ const AppContent: React.FC = () => {
             )}
             {page !== 'home' && !wizardVisible && (
               <StationPanel
-                key={page}
+                key={page + stationRevision}
                 mode={page === 'single' ? 'quick' : page}
                 onOpenPorts={() => setPage('ports')}
                 onOpenWizard={openWizard}
@@ -563,6 +515,20 @@ const AppContent: React.FC = () => {
           authenticated={Boolean(authUser)}
           onAuthExpired={clearExpiredAuthentication}
           onClose={closeSettings}
+          hardwareBusy={wizardBusy || live.length > 0}
+          onMaintenance={(action) => {
+            if (action === 'history' || action === 'all') {
+              clearImagerHistory(action === 'all');
+              setSingleTargets([]);
+              if (action === 'all') setPlatforms(readSavedPlatforms());
+              setAddingPlatform(false);
+              setLaunch(({ id }) => ({ platform: null, id: id + 1 }));
+              setRecordsOpen(false);
+            }
+            if (action === 'defaults') setMcpPort(undefined);
+            setStationRevision((revision) => revision + 1);
+            activity.refresh();
+          }}
           onSettingsChange={() => undefined}
         />
       )}

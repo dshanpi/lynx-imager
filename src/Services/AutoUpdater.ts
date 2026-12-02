@@ -15,6 +15,10 @@ export function skipUpdateVersion(version: string) {
   localStorage.setItem(SKIPPED_UPDATE_VERSION_KEY, version);
 }
 
+export function resetSkippedUpdateVersion() {
+  localStorage.removeItem(SKIPPED_UPDATE_VERSION_KEY);
+}
+
 export function isUpdateVersionSkipped(version: string) {
   return localStorage.getItem(SKIPPED_UPDATE_VERSION_KEY) === version;
 }

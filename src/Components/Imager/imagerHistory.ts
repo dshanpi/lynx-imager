@@ -87,6 +87,20 @@ const legacyPlatformKey = 'lynx-imager.recent-platforms.v1';
 const savedPlatformKey = 'lynx-imager.saved-platforms.v1';
 const defaultCapacity = 10;
 
+export function clearImagerHistory(includePlatforms: boolean) {
+  localStorage.removeItem(singleTargetsKey);
+  localStorage.removeItem(recentKey);
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith('lynx.imager.bootEvidence.') || key.startsWith('imager.sd-image.')) {
+      localStorage.removeItem(key);
+    }
+  }
+  if (includePlatforms) {
+    localStorage.removeItem(savedPlatformKey);
+    localStorage.removeItem(legacyPlatformKey);
+  }
+}
+
 export function platformId(platform: FlashPlatform) {
   return JSON.stringify([
     platform.model,

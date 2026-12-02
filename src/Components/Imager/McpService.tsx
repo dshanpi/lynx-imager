@@ -5,7 +5,7 @@ import { invokeCommand } from '../../Platform/IPC';
 import type { StationSnapshot, StationJob } from '../../Platform/IPC/contracts/Station';
 import { formatErrorMessage } from '../../Utils';
 import { copyVerifiedText } from './imagerAIControls';
-import { mcpConnectionText, mcpPortNumber, mcpPortText } from './mcpConnection';
+import { defaultMcpPort, mcpConnectionText, mcpPortNumber, mcpPortText } from './mcpConnection';
 import { McpTokenField } from './McpTokenField';
 import { jobLabel, jobPercent, type useStationActivity } from './useStationActivity';
 import './McpService.css';
@@ -19,7 +19,7 @@ type ServiceProps = FeedProps & {
   actionError: string;
   busy: boolean;
   run: (fn: () => Promise<unknown>) => Promise<void>;
-  port: string;
+  port: string | undefined;
   onPortChange: (port: string) => void;
 };
 
@@ -136,7 +136,8 @@ export function McpService({
   const lanEndpoint = readError ? null : (data?.lanEndpoint ?? null);
   const lanEnabled = data?.lanEnabled ?? false;
   const lanError = readError ? null : data?.lanError;
-  const portText = mcpPortText(endpoint, port);
+  const startupPort = data?.mcpStartupPort ?? null;
+  const portText = mcpPortText(endpoint, port ?? String(startupPort ?? defaultMcpPort));
   const portNumber = mcpPortNumber(portText);
   const state = readError
     ? '状态未知'
@@ -161,6 +162,23 @@ export function McpService({
     <section className="station-panel mcp-service" aria-labelledby="mcp-service-title">
       <header className="station-heading">
         <h1 id="mcp-service-title">MCP 烧录接口</h1>
+        <label
+          className="mcp-startup-control"
+          title={startupPort === null ? undefined : `启动时监听端口 ${startupPort}`}
+        >
+          随软件启动
+          <input
+            className="mcp-switch"
+            type="checkbox"
+            role="switch"
+            checked={startupPort !== null}
+            disabled={busy || !data || !!readError || (startupPort === null && portNumber === null)}
+            onChange={(e) => {
+              const nextPort = e.target.checked ? portNumber : null;
+              void run(() => invokeCommand('station_mcp_startup', { port: nextPort }));
+            }}
+          />
+        </label>
       </header>
       <div className="mcp-dashboard">
         <section className="mcp-card mcp-listener" aria-labelledby="mcp-listener-title">
@@ -215,7 +233,12 @@ export function McpService({
               请输入 1 到 65535 之间的整数。
             </p>
           )}
-          <label className="mcp-lan-control">
+          {data?.mcpStartupError && (
+            <p className="feed-error" role="alert">
+              MCP 服务自动启动失败：{data.mcpStartupError}
+            </p>
+          )}
+          <label className="mcp-setting-control">
             <span>
               <strong>局域网访问</strong>
               <small id="mcp-lan-description">

@@ -60,6 +60,9 @@ const isWindows = navigator.userAgent?.toLowerCase().includes('windows');
 /** Default USB backend based on platform */
 const DEFAULT_USB_BACKEND: UsbBackend = isWindows ? 'winusb' : 'libusb';
 
+export const writeReminderKey = 'lynx-imager.skip-write-reminder.v1';
+export const emmcEraseReminderKey = 'lynx-imager.skip-emmc-erase-reminder.v1';
+
 /**
  * Gets default settings values.
  *
@@ -70,7 +73,7 @@ const DEFAULT_USB_BACKEND: UsbBackend = isWindows ? 'winusb' : 'libusb';
  *
  * @returns Default AppSettings structure
  */
-function getDefaultSettings(): AppSettings {
+export function getDefaultSettings(): AppSettings {
   return {
     sidebarCollapsed: false,
     defaultFlashMode: 'keep_data',
@@ -236,10 +239,30 @@ export async function loadSettings(): Promise<AppSettings> {
   }
 }
 
+function queueSettingsWrite(operation: () => Promise<void>): Promise<void> {
+  const write = saveQueue.then(operation);
+  saveQueue = write.catch((error) => console.error('Failed to save settings:', error));
+  return write;
+}
+
+/** Clear the saved path without committing form drafts or replacing unreadable preferences. */
+export function forgetLastImagePath(): Promise<void> {
+  return queueSettingsWrite(async () => {
+    const path = `${SETTINGS_DIR}/${SETTINGS_FILE}`;
+    const options = { baseDir: BaseDirectory.Home };
+    if (!(await exists(path, options))) return;
+    const stored = JSON.parse(await readTextFile(path, options));
+    if (stored.lastImagePath != null) {
+      stored.lastImagePath = null;
+      await writeTextFile(path, JSON.stringify(stored, null, 2), options);
+    }
+  });
+}
+
 /** Resolve only after the selected settings have been written to disk. */
 export function saveSettings(settings: AppSettings): Promise<void> {
   const contents = JSON.stringify(settings, null, 2);
-  const write = saveQueue.then(async () => {
+  return queueSettingsWrite(async () => {
     await ensureSettingsDir();
     await writeTextFile(`${SETTINGS_DIR}/${SETTINGS_FILE}`, contents, {
       baseDir: BaseDirectory.Home,
@@ -248,6 +271,4 @@ export function saveSettings(settings: AppSettings): Promise<void> {
     localStorage.setItem('app-theme-id-dark', settings.themeIdDark);
     localStorage.setItem('app-theme-id-light', settings.themeIdLight);
   });
-  saveQueue = write.catch((error) => console.error('Failed to save settings:', error));
-  return write;
 }

@@ -1,5 +1,6 @@
 pub(crate) mod batch;
 pub(crate) mod execute;
+pub(crate) mod maintenance;
 pub(crate) mod mcp;
 pub(crate) mod single;
 mod topology;
@@ -74,6 +75,8 @@ struct Config {
     batch_capacity: Option<usize>,
     #[serde(default)]
     mcp_lan_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mcp_startup_port: Option<std::num::NonZeroU16>,
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct SavedFlasher {
@@ -87,6 +90,7 @@ struct Inner {
     busy: BTreeSet<String>,
     batch: Option<batch::Batch>,
     server: Option<mcp::Server>,
+    mcp_startup_error: Option<String>,
     last_client: Option<Value>,
     last_rejection: Option<Value>,
 }
@@ -120,6 +124,7 @@ impl Station {
                 busy: Default::default(),
                 batch: None,
                 server: None,
+                mcp_startup_error: None,
                 last_client: None,
                 last_rejection: None,
             }),
@@ -261,6 +266,8 @@ pub fn station_state(app: AppHandle) -> Result<Value, String> {
         json!({"recipes":s.config.recipes,"ports":s.config.ports,"reservedPorts":reserved_ports,"lastProduct":s.config.last_product,"batchCapacity":batch::capacity(&s.config),"busy":s.busy,"batch":s.batch,
             "endpoint":s.server.as_ref().map(mcp::Server::endpoint),
             "token":s.server.as_ref().map(|server| &server.token),
+            "mcpStartupPort":s.config.mcp_startup_port,
+            "mcpStartupError":s.mcp_startup_error,
             "lanEnabled":s.config.mcp_lan_enabled,
             "lanEndpoint":s.server.as_ref().and_then(mcp::Server::lan_endpoint),
             "lanError":s.server.as_ref().and_then(|server| server.lan_error.as_deref())}),

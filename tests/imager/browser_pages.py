@@ -31,6 +31,94 @@ def test_first_launch(page, results):
     results.append('首次启动欢迎页：关闭或刷新前保留引导，开始使用后下次直接进入工作台')
 
 
+def test_settings_help(page, results):
+    expect(page.locator('.studio-header summary')).to_have_count(0)
+    page.get_by_role('button', name='设置', exact=True).click()
+    settings = page.get_by_test_id('settings-panel')
+    expect(settings.locator('.studio-header summary')).to_have_count(0)
+    settings.get_by_role('button', name='使用帮助', exact=True).press('Enter')
+    page.wait_for_function("pageFixture.url === 'https://github.com/dshanpi/lynx-imager'")
+    expect(settings).to_be_visible()
+    settings.get_by_test_id('settings-close').click()
+    expect(page.get_by_role('navigation', name='工作台导航')).to_be_visible()
+    results.append('顶部导航菜单已移除，可从设置打开使用帮助并返回原工作区')
+
+
+def test_settings_maintenance(page, results):
+    recent = 'lynx-imager.basic.local-files.v2'
+    platforms = 'lynx-imager.saved-platforms.v1'
+    page.evaluate("""([recent, platforms]) => {
+        localStorage[recent] = '[]';
+        localStorage[platforms] = JSON.stringify({items:[{model:'RK3576',medium:'eMMC',boardVariant:''}],capacity:10});
+        localStorage['imager.sd-image.test'] = 'firmware.img';
+        localStorage['lynx.imager.bootEvidence.test'] = '{}';
+        localStorage['lynx-imager.skip-write-reminder.v1'] = '1';
+        const settings = JSON.parse(localStorage.qaSettings);
+        localStorage.qaSettings = JSON.stringify({...settings, themeMode:'dark', lastImagePath:'firmware.img'});
+    }""", [recent, platforms])
+    page.reload()
+    page.evaluate("""() => {
+        pageFixture.stationPorts = {usb:{enabled:true, agentFlash:true, routes:{}}};
+        pageFixture.stationRecipes = {board:{name:'board'}};
+        pageFixture.tasks = [{taskId:'example',status:'success'}];
+        pageFixture.mcpStartupPort = 8888;
+        pageFixture.stationLanEnabled = true;
+    }""")
+    page.get_by_role('button', name='设置', exact=True).click()
+    page.get_by_test_id('settings-category-maintenance').click()
+    dialog = page.locator('.settings-maintenance-dialog[open]')
+    def open_action(action):
+        page.get_by_test_id('settings-maintenance-' + action).click()
+        expect(dialog.get_by_role('button', name='取消')).to_be_focused()
+    def confirm(action):
+        open_action(action)
+        dialog.get_by_role('button', name='确认恢复' if action == 'defaults' else '确认清空').click()
+        expect(page.get_by_test_id('settings-save-success')).to_be_visible()
+
+    open_action('all')
+    page.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    assert page.evaluate("!pageFixture.calls.includes('station_clear_user_data')")
+    confirm('defaults')
+    assert page.evaluate("""() => JSON.parse(localStorage.qaSettings).themeMode==='light'
+        && JSON.parse(localStorage.qaSettings).firstLaunchComplete
+        && JSON.parse(localStorage.qaSettings).lastImagePath==='firmware.img'
+        && pageFixture.mcpStartupPort===null && !pageFixture.stationLanEnabled
+        && !!pageFixture.stationPorts.usb && pageFixture.tasks.length===1
+        && !localStorage['lynx-imager.skip-write-reminder.v1']""")
+    page.evaluate("pageFixture.stationBusy=['usb']")
+    open_action('history')
+    dialog.get_by_role('button', name='确认清空').click()
+    expect(page.get_by_test_id('settings-save-error')).to_contain_text('任务结束')
+    assert page.evaluate("key => localStorage[key] !== undefined", recent)
+    page.evaluate("pageFixture.stationBusy=[]")
+    page.evaluate("""() => {
+        const settings = JSON.parse(localStorage.qaSettings);
+        localStorage.qaSettings = JSON.stringify({...settings, aiSshUser:'keep-this-preference'});
+        pageFixture.failSettings=true;
+    }""")
+    open_action('history')
+    dialog.get_by_role('button', name='确认清空').click()
+    expect(page.get_by_test_id('settings-save-error')).to_contain_text('test settings write failed')
+    page.evaluate('pageFixture.failSettings=false')
+    confirm('history')
+    assert page.evaluate("""([recent,platforms]) => !localStorage[recent]
+        && !localStorage['imager.sd-image.test'] && !localStorage['lynx.imager.bootEvidence.test']
+        && JSON.parse(localStorage[platforms]).items.length===1 && !!pageFixture.stationPorts.usb
+        && JSON.parse(localStorage.qaSettings).lastImagePath===null
+        && JSON.parse(localStorage.qaSettings).aiSshUser==='keep-this-preference'""", [recent, platforms])
+    page.evaluate("pageFixture.tasks=[{taskId:'another',status:'success'}]")
+    confirm('ports')
+    assert page.evaluate("!pageFixture.stationPorts.usb && !!pageFixture.stationRecipes.board && pageFixture.tasks.length===1")
+    confirm('all')
+    assert page.evaluate("!pageFixture.stationRecipes.board && !pageFixture.tasks.length")
+    page.get_by_test_id('settings-close').click()
+    page.reload()
+    expect(page.get_by_role('heading', name='烧录工作台')).to_be_visible()
+    assert page.evaluate("key => !JSON.parse(localStorage[key]).items.length", platforms)
+    results.append('数据管理：恢复默认、取消、任务忙时拒绝、分项清理与全部清空持久化')
+
+
 def test_chip_wall(page, results):
     wall = page.locator('.product-wall-canvas')
     chip_list = page.get_by_role('list', name='芯片列表')
@@ -84,6 +172,7 @@ def test_mcp_service(page, results):
     port = page.get_by_label('监听端口')
     start = page.get_by_role('button', name='启动 MCP 服务', exact=True)
     stop = page.get_by_role('button', name='停止 MCP 服务', exact=True)
+    startup = page.locator('.mcp-service > header').get_by_role('switch', name='随软件启动', exact=True)
     lan = page.get_by_role('switch', name='局域网访问')
     copy_connection = page.get_by_role('button', name='复制地址和令牌')
 
@@ -94,10 +183,16 @@ def test_mcp_service(page, results):
         assert copied == f'URL: {address}\nAuthorization: Bearer qa-test-token-18766'
 
     expect(lan).not_to_be_checked()
+    expect(startup).not_to_be_checked()
     expect(copy_connection).to_be_disabled()
     port.fill('0')
     expect(start).to_be_disabled()
+    expect(startup).to_be_disabled()
     port.fill('18766')
+    startup.check()
+    expect(startup).to_be_checked()
+    expect(start).to_be_enabled()
+    expect(startup.locator('..')).to_have_attribute('title', '启动时监听端口 18766')
     start.click()
     expect(stop).to_be_enabled()
     expect(page.get_by_label('连接地址', exact=True)).to_have_value('http://127.0.0.1:18766/mcp')
@@ -112,6 +207,10 @@ def test_mcp_service(page, results):
     expect(home_mcp.get_by_role('textbox')).to_have_count(0)
     home_open.click()
     expect(lan).to_be_checked()
+    expect(startup).to_be_checked()
+    startup.uncheck()
+    expect(startup).not_to_be_checked()
+    expect(stop).to_be_enabled()
     check_copy('http://192.168.50.10:18766/mcp')
     lan.click()
     expect(page.get_by_label('连接地址', exact=True)).to_have_value('http://127.0.0.1:18766/mcp')
@@ -1288,11 +1387,9 @@ def test_pages(page, results, capture):
     assert 'supervisor_execute_action' not in page.evaluate('pageFixture.calls')
     results.append('AI 请求确认：核对前禁用、回合变化撤销授权、拒绝测试请求')
     results.append('高级功能新建与取消，AI 六页、服务地址校验、连接测试、策略与通知保存重开')
-    button('使用帮助').click()
-    assert page.evaluate('pageFixture.url')=='https://github.com/dshanpi/lynx-imager'
     tab('烧录系统')
     expect(page.locator('.v2-basic')).to_be_visible()
-    results.append('使用帮助目标与跨工作区返回')
+    results.append('跨工作区返回')
 
 
 if __name__=='__main__':
@@ -1363,6 +1460,8 @@ if __name__=='__main__':
         try:
             page.goto(url)
             test_first_launch(page, report['checks'])
+            test_settings_help(page, report['checks'])
+            test_settings_maintenance(page, report['checks'])
             test_chip_wall(page, report['checks'])
             test_factory_batch(page, report['checks'])
             test_mcp_service(page, report['checks'])

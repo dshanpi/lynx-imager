@@ -994,7 +994,31 @@
     "updatePartitionFailed": "Failed to update partition"
   },
   "settings": {
+    "userGuide": "User guide",
+    "maintenance": {
+      "working": "Working…",
+      "title": "Data management",
+      "summary": "Preferences, history and ports",
+      "defaults": "Restore default settings",
+      "defaultsHint": "Reset appearance, language, USB options and confirmation reminders. Turn off cloud sync, diagnostic reporting, MCP startup and LAN access. Keep flashing data.",
+      "history": "Clear flashing history",
+      "historyHint": "Delete task history, flash details, boot acceptance records and recent image paths. Keep port bindings and flashing configurations.",
+      "ports": "Clear USB port bindings",
+      "portsHint": "Unbind every USB port and revoke the associated Agent permissions for flashing and switching configurations. Keep history and configurations.",
+      "all": "Clear all flashing data",
+      "allHint": "Delete history, recent image paths, port bindings and permissions, and saved platforms and flashing configurations. Keep preferences and image files on disk.",
+      "restore": "Restore",
+      "clear": "Clear",
+      "irreversible": "This cannot be undone.",
+      "confirmRestore": "Restore defaults",
+      "confirmClear": "Confirm deletion",
+      "busy": "Wait for the flashing task to finish.",
+      "restored": "Default settings restored.",
+      "cleared": "Completed: {{action}}.",
+      "failed": "Cleanup incomplete: {{error}}"
+    },
     "studio": {
+      "maintenanceHint": "Restore preferences or clear flashing data stored on this computer.",
       "general": "General",
       "about": "About & support",
       "back": "Back to workspace",
