@@ -207,6 +207,7 @@ export interface IpcCommandMap
     HardwareMonitorSnapshot
   >;
   hardware_monitor_stop: IpcCommandSpec<undefined, HardwareMonitorSnapshot>;
+  resolve_hardware_close: IpcCommandSpec<{ requestId: number; force: boolean }, void>;
   hardware_monitor_status: IpcCommandSpec<undefined, HardwareMonitorSnapshot>;
   gateway_start: IpcCommandSpec<
     { port?: number; projectId?: number | null; deviceId?: number | null },
@@ -2086,7 +2087,7 @@ export type LearningDeepLinkTarget =
  * Event names map to IpcEventSpec with typed payload.
  */
 export interface IpcEventMap extends SupervisorEventMap, WorkbenchEventMap, McuEventMap {
-  'hardware-close-blocked': IpcEventSpec<string[]>;
+  'hardware-close-blocked': IpcEventSpec<number>;
   'hardware-monitor-update': IpcEventSpec<HardwareMonitorSnapshot>;
   'ch347-device-changed': IpcEventSpec<void>;
   'gateway-interaction': IpcEventSpec<GatewayInteraction>;

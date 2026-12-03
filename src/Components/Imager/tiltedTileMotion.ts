@@ -2,30 +2,11 @@
  * Tile wall, webfx easing and cursor: https://motion.sadjjk.cn/api/v1/zh-Hans/e/1-214.txt
  */
 
-const tileWidth = 92;
-const tileHeight = 58;
-const pitch = 104;
-const angle = (-12 * Math.PI) / 180;
-export const wallCycle = 6.4;
-const rowSteps = [2, 3, 2, 3, 2] as const;
-const rowOrder = [2, 1, 3, 0, 4];
-const cursorPath = [
-  [0.4, -30, 160],
-  [1.2, 140, 120],
-  [2.4, 400, 90],
-  [3.6, 220, 130],
-  [4.6, 330, 80],
-  [5.3, 600, 40],
-] as const;
+import motion from './tileWallMotion.json';
 
-const light = [
-  ['#f3e9d7', '#e5d7ca'],
-  ['#e4ebf7', '#d3dfed'],
-  ['#e5f1df', '#d1e6d3'],
-  ['#f2edcf', '#eadfc4'],
-  ['#e5ebed', '#d8e3e5'],
-  ['#eee7f3', '#e3daea'],
-];
+const { width: tileWidth, height: tileHeight, pitch, rowSteps, rowOrder, cursorPath, light } = motion;
+const angle = (motion.angle * Math.PI) / 180;
+export const wallCycle = motion.cycle;
 const dark = [
   ['#3c3430', '#30282c'],
   ['#2d394a', '#232c41'],
@@ -171,7 +152,7 @@ export function drawTileWall(
     const offset =
       (direction * steps * pitch * time) / wallCycle +
       cursor.presence * (cursor.x - scene.width / 2) * (0.12 + 0.07 * r);
-    const y = (r - 2) * (tileHeight + 14);
+    const y = (r - 2) * (tileHeight + motion.rowGap);
     const first = Math.floor((-bounds - offset) / pitch);
     const last = Math.ceil((bounds - offset) / pitch);
     for (let index = first; index <= last; index++) {

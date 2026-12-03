@@ -34,6 +34,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         crate::station::mcp::station_mcp_lan,
         crate::open_devtools,
         crate::hardware_safety::hardware_safety_status,
+        crate::app_lifecycle::resolve_hardware_close,
         crate::hardware_monitor::hardware_monitor_start,
         crate::hardware_monitor::hardware_monitor_stop,
         crate::hardware_monitor::hardware_monitor_status,

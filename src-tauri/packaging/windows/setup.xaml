@@ -1,0 +1,218 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="LYNX Imager" Width="680" Height="560" ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" Background="#F3F5F3"
+        FontFamily="Segoe UI, Microsoft YaHei UI" Foreground="#19211D"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <shell:WindowChrome.WindowChrome>
+    <shell:WindowChrome CaptionHeight="36" CornerRadius="10" ResizeBorderThickness="0"
+                        GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+  </shell:WindowChrome.WindowChrome>
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Height" Value="38"/><Setter Property="MinWidth" Value="72"/>
+      <Setter Property="Padding" Value="17,0"/><Setter Property="FontSize" Value="14"/>
+      <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="#19211D"/><Setter Property="Background" Value="White"/>
+      <Setter Property="BorderBrush" Value="#CAD3CB"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Face" CornerRadius="8" Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                  Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#68893E"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#446022"/><Setter TargetName="Face" Property="BorderThickness" Value="2"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".8"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".35"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="WindowButton" TargetType="Button">
+      <Setter Property="Width" Value="42"/><Setter Property="Height" Value="30"/>
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#465544"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="5">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#E2EADA"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#D3DFC8"/></Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="#49652E"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".4"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="CloseWindowButton" TargetType="Button" BasedOn="{StaticResource WindowButton}">
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#B7392E"/><Setter Property="Foreground" Value="White"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#922D24"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border Name="Row" Background="#F6F8F5" BorderBrush="#D4DCD4" BorderThickness="1" CornerRadius="8" Padding="13,9">
+            <DockPanel>
+              <Grid DockPanel.Dock="Left" Width="17" Height="17" Margin="0,0,11,0" VerticalAlignment="Center">
+                <Ellipse Stroke="#748078" StrokeThickness="1.2" Fill="White"/>
+                <Ellipse Name="Dot" Margin="4" Fill="#476326" Visibility="Hidden"/>
+              </Grid>
+              <ContentPresenter VerticalAlignment="Center"/>
+            </DockPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Row" Property="Background" Value="#EFF5E6"/>
+              <Setter TargetName="Row" Property="BorderBrush" Value="#AABF94"/>
+              <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="#446022"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="#354139"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <StackPanel Orientation="Horizontal" Background="Transparent">
+            <Border x:Name="Box" Width="17" Height="17" Margin="0,0,8,0" CornerRadius="4" Background="White" BorderBrush="#9EAD9E" BorderThickness="1">
+              <Path x:Name="Tick" Visibility="Hidden" Data="M 3,8 L 6,11 L 13,4" Stroke="#344A1C" StrokeThickness="1.7"/>
+            </Border>
+            <ContentPresenter VerticalAlignment="Center"/>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="#BDE46B"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#446022"/><Setter TargetName="Box" Property="BorderThickness" Value="2"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+  <Border BorderBrush="#BCC8BE" BorderThickness="1" Background="White">
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="36"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <Grid Name="TitleBar" Background="#F3F7EB">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="28,0">
+          <Image Name="SmallLogo" Width="16" Height="16" Margin="0,0,7,0"/>
+          <TextBlock Name="WindowLabel" VerticalAlignment="Center" FontSize="12" Foreground="#4B5C49"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+          <Button Name="Minimize" Style="{StaticResource WindowButton}"><Path Data="M 0,4 H 10" Stroke="{Binding Foreground, ElementName=Minimize}" StrokeThickness="1.2"/></Button>
+          <Button Name="Close" Style="{StaticResource CloseWindowButton}"><Path Data="M 0,0 L 9,9 M 9,0 L 0,9" Stroke="{Binding Foreground, ElementName=Close}" StrokeThickness="1.2"/></Button>
+        </StackPanel>
+      </Grid>
+      <Border Grid.Row="1" BorderBrush="#D6DED4" BorderThickness="0,0,0,1">
+        <Grid Name="Hero" Height="172" Background="#F3F7EB" ClipToBounds="True">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="0.92*"/><ColumnDefinition Width="1.08*"/></Grid.ColumnDefinitions>
+          <Grid Name="WallScene" Grid.Column="1" ClipToBounds="True">
+            <Grid.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Offset="0" Color="Transparent"/><GradientStop Offset=".13" Color="Black"/><GradientStop Offset=".95" Color="Black"/><GradientStop Offset="1" Color="#E6000000"/></LinearGradientBrush></Grid.OpacityMask>
+          </Grid>
+          <Rectangle Grid.Column="1" Height="16" VerticalAlignment="Top" IsHitTestVisible="False">
+            <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Offset="0" Color="#F3F7EB"/><GradientStop Offset="1" Color="#00F3F7EB"/></LinearGradientBrush></Rectangle.Fill>
+          </Rectangle>
+          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left" Margin="30,0">
+            <Image Name="HeroLogo" Width="40" Height="40" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+            <TextBlock Name="Wordmark" Text="LYNX Imager" FontSize="36" FontWeight="Bold" LineHeight="43"/>
+            <TextBlock Name="Tagline" FontSize="15" Foreground="#536158" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+      <ScrollViewer Name="PageBody" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="28,20,28,16">
+            <StackPanel Orientation="Horizontal">
+              <Border Name="StateIcon" Visibility="Collapsed" Width="24" Height="24" CornerRadius="12" Margin="0,0,8,0" VerticalAlignment="Center" Background="#E5EFDA">
+                <TextBlock Name="StateGlyph" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="15" FontWeight="Bold"/>
+              </Border>
+              <TextBlock Name="Heading" FontSize="20" FontWeight="SemiBold"/>
+            </StackPanel>
+            <TextBlock Name="Description" Margin="0,5,0,0" FontSize="13" LineHeight="19" Foreground="#536158" TextWrapping="Wrap"/>
+          <Grid Name="IntroPanel" Visibility="Collapsed" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid.Resources>
+              <Style TargetType="TextBlock"><Setter Property="Margin" Value="0,11,16,11"/><Setter Property="FontSize" Value="13"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+            </Grid.Resources>
+            <TextBlock Name="SingleTitle" FontWeight="SemiBold"/><TextBlock Name="SingleDetail" Grid.Column="1" Foreground="#536158"/>
+            <Border Grid.Row="1" Grid.ColumnSpan="2" BorderBrush="#DFE5DD" BorderThickness="0,1"/>
+            <TextBlock Name="BatchTitle" Grid.Row="1" FontWeight="SemiBold"/><TextBlock Name="BatchDetail" Grid.Row="1" Grid.Column="1" Foreground="#536158"/>
+            <TextBlock Name="AgentTitle" Grid.Row="2" FontWeight="SemiBold"/><TextBlock Name="AgentDetail" Grid.Row="2" Grid.Column="1" Foreground="#536158"/>
+          </Grid>
+            <CheckBox Name="Option" Margin="0,11,0,0" Visibility="Collapsed"/>
+          <StackPanel Name="LocationPanel" Visibility="Collapsed" Margin="0,17,0,0">
+            <Label Name="LocationLabel" Target="{Binding ElementName=InstallPath}" Padding="0" FontSize="14" FontWeight="SemiBold"/>
+            <Grid Margin="0,7,0,0">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Border Background="#F6F8F5" BorderBrush="#C9D3C9" BorderThickness="1" CornerRadius="7" Padding="10,0">
+                <TextBox Name="InstallPath" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center"
+                         FontSize="13" MaxLength="512" AutomationProperties.LabeledBy="{Binding ElementName=LocationLabel}"/>
+              </Border>
+              <Button Name="Browse" Grid.Column="1" Margin="8,0,0,0"/>
+            </Grid>
+            <TextBlock Name="PathHint" Margin="0,5,0,0" Foreground="#59665D" FontSize="12" TextWrapping="Wrap"/>
+          </StackPanel>
+          <StackPanel Name="InstalledPanel" Visibility="Collapsed" Margin="0,15,0,0">
+            <RadioButton Name="ReplacePrevious" GroupName="Maintenance" IsChecked="True" AutomationProperties.LabeledBy="{Binding ElementName=ReplaceTitle}">
+              <StackPanel><TextBlock Name="ReplaceTitle" FontSize="14" FontWeight="SemiBold"/><TextBlock Name="ReplaceDetail" Margin="0,3,0,0" FontSize="12" Foreground="#536158" TextWrapping="Wrap"/></StackPanel>
+            </RadioButton>
+            <RadioButton Name="RemovePrevious" GroupName="Maintenance" Margin="0,7,0,0" AutomationProperties.LabeledBy="{Binding ElementName=RemoveTitle}">
+              <StackPanel><TextBlock Name="RemoveTitle" FontSize="14" FontWeight="SemiBold"/><TextBlock Name="RemoveDetail" Margin="0,3,0,0" FontSize="12" Foreground="#536158" TextWrapping="Wrap"/></StackPanel>
+            </RadioButton>
+          </StackPanel>
+        <StackPanel Name="ProgressArea" Visibility="Collapsed" Margin="0,18,0,0">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <ProgressBar Name="ProgressBar" Height="7" Minimum="0" Maximum="100" VerticalAlignment="Center">
+              <ProgressBar.Template><ControlTemplate TargetType="ProgressBar">
+                <Grid Name="PART_Track" Background="Transparent">
+                  <Border Background="#E8EDE8" CornerRadius="4"/>
+                  <Border Name="PART_Indicator" HorizontalAlignment="Left" Background="#9CCA4C" CornerRadius="4"/>
+                </Grid>
+              </ControlTemplate></ProgressBar.Template>
+            </ProgressBar>
+            <TextBlock Name="Percent" Grid.Column="1" MinWidth="48" Margin="8,0,0,0" TextAlignment="Right"
+                       FontSize="14" FontWeight="SemiBold" Foreground="#3B5421" Text="0%"/>
+          </Grid>
+        </StackPanel>
+        <StackPanel Name="LogArea" Visibility="Collapsed" Margin="0,10,0,0">
+          <TextBlock Name="LogTitle" FontSize="12" FontWeight="SemiBold" Foreground="#40523E"/>
+          <Border Margin="0,5,0,0" Background="#F6F8F4" BorderBrush="#D7DFD4" BorderThickness="1" CornerRadius="6" Padding="8,5">
+            <TextBox Name="ActivityLog" Height="123" Background="Transparent" Foreground="#354336" BorderThickness="0"
+                     FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" IsReadOnly="True" IsUndoEnabled="False"
+                     AutomationProperties.LabeledBy="{Binding ElementName=LogTitle}"
+                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" TextWrapping="Wrap"/>
+          </Border>
+        </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+      <Border Grid.Row="3" Background="#F8FAF7" BorderBrush="#DCE3DB" BorderThickness="0,1,0,0" Padding="28,13">
+        <DockPanel LastChildFill="False">
+          <TextBlock Name="FooterVersion" VerticalAlignment="Center" Foreground="#59665D" FontSize="12"/>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Name="Back" Visibility="Collapsed" Margin="0,0,8,0"/>
+            <Button Name="Secondary" Margin="0,0,8,0"/>
+            <Button Name="Primary" Background="#BDE46B" BorderBrush="#BDE46B" IsDefault="True">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Name="PrimaryText" VerticalAlignment="Center"/>
+                <Path Name="Arrow" Margin="10,0,0,0" VerticalAlignment="Center" Data="M 0,5 H 11 M 7,1 L 11,5 L 7,9" Stroke="#26381F" StrokeThickness="1.4"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

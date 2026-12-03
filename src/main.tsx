@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { LynxIcon } from './CoreUI/LynxIcon/LynxIcon';
 import { Popup } from './CoreUI';
 import { StationPanel } from './Components/Imager/StationPanel';
+import { HardwareCloseDialog } from './Components/Imager/HardwareCloseDialog';
 import { TaskRecords } from './Components/Imager/TaskRecords';
 import { StudioHeader } from './Components/Imager/StudioHeader';
 import { useCustomWindow, WindowControls } from './Components/Imager/WindowControls';
@@ -40,7 +41,7 @@ import i18n from './i18n';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { scheduleAutomaticUpdateCheck } from './Services/AutoUpdater';
 import { installDiagnosticReporter } from './Services/DiagnosticReporter';
-import { invokeCommand, subscribeEvent } from './Platform/IPC';
+import { invokeCommand } from './Platform/IPC';
 import type { RecentSingleTarget } from './Platform/IPC/contracts/Station';
 import { formatErrorMessage } from './Utils';
 import './Components/Imager/ImagerShell.css';
@@ -297,18 +298,6 @@ const AppContent: React.FC = () => {
   // Capture only global software failures. Rust enforces the reporting opt-in,
   // fixed schema, redaction, queue bounds and authenticated upload boundary.
   useEffect(() => installDiagnosticReporter(), []);
-
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    void subscribeEvent('hardware-close-blocked', (activities) => {
-      setHardwareBlockMessage(
-        `检测到运行中的硬件任务，LYNX 已保持运行且未触碰设备：${activities.join('；')}`
-      );
-    }).then((value) => {
-      unlisten = value;
-    });
-    return () => unlisten?.();
-  }, []);
 
   // 订阅登录结果事件，并查询已有登录态（重启后从后端会话恢复）。
   useEffect(() => {
@@ -568,6 +557,7 @@ const AppContent: React.FC = () => {
           onSettingsChange={() => undefined}
         />
       )}
+      <HardwareCloseDialog />
       <Popup
         visible={Boolean(hardwareBlockMessage)}
         type="warning"

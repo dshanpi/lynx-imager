@@ -111,7 +111,7 @@ fn transfer(
     disk: &mut (impl Read + Write + Seek),
     image: &Image,
     mut sync: impl FnMut() -> std::io::Result<()>,
-    mut progress: impl FnMut(&str, u64),
+    mut progress: impl FnMut(&str, u64) -> Result<(), String>,
 ) -> Result<(), String> {
     let mut buf = vec![0; 1024 * 1024];
     let mut hash = Sha256::new();
@@ -123,7 +123,7 @@ fn transfer(
         disk.write_all(&buf[..n]).map_err(|e| e.to_string())?;
         hash.update(&buf[..n]);
         done += n as u64;
-        progress("写入", done);
+        progress("写入", done)?;
     }
     if input.read(&mut buf[..1]).map_err(|e| e.to_string())? != 0
         || format!("{:x}", hash.finalize()) != image.sha256
@@ -141,7 +141,7 @@ fn transfer(
         disk.read_exact(&mut buf[..n]).map_err(|e| e.to_string())?;
         hash.update(&buf[..n]);
         done += n as u64;
-        progress("回读校验", done);
+        progress("回读校验", done)?;
     }
     if format!("{:x}", hash.finalize()) != image.sha256 {
         return Err("写卡后的 SHA-256 与镜像不一致".into());
@@ -223,10 +223,23 @@ mod tests {
             sha256: format!("{:x}", Sha256::digest(&data)),
         };
         let mut disk = Cursor::new(vec![77; data.len() + 512]);
-        transfer(&data[..], &mut disk, &image, || Ok(()), |_, _| {}).unwrap();
+        transfer(&data[..], &mut disk, &image, || Ok(()), |_, _| Ok(())).unwrap();
         assert_eq!(&disk.get_ref()[..data.len()], &data);
         assert_eq!(disk.get_ref()[data.len()], 77);
-        assert!(transfer(&data[..256], &mut disk, &image, || Ok(()), |_, _| {}).is_err());
+        assert!(transfer(&data[..256], &mut disk, &image, || Ok(()), |_, _| Ok(())).is_err());
+    }
+    #[test]
+    fn disconnected_session_stops_before_writing_the_next_block() {
+        let data = vec![1; 1024 * 1024 + 512];
+        let image = Image {
+            path: String::new(),
+            bytes: data.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(&data)),
+        };
+        let mut disk = Cursor::new(vec![0; data.len()]);
+        let result = transfer(&data[..], &mut disk, &image, || Ok(()), |_, _| Err("closed".into()));
+        assert_eq!(result, Err("closed".into()));
+        assert_eq!(&disk.get_ref()[1024 * 1024..], &[0; 512]);
     }
     #[test]
     fn mismatched_readback_and_insufficient_media_are_rejected() {
@@ -269,7 +282,7 @@ mod tests {
         };
         assert!(fits(&small, &img).is_err());
         let mut disk = BadRead(Cursor::new(vec![0; 1024]));
-        assert!(transfer(&data[..], &mut disk, &img, || Ok(()), |_, _| {})
+        assert!(transfer(&data[..], &mut disk, &img, || Ok(()), |_, _| Ok(()))
             .unwrap_err()
             .contains("SHA-256"));
     }

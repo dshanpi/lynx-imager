@@ -1,87 +1,101 @@
-; Hooks used by the real Tauri NSIS bundle. Keep this file small so upstream
-; WebView2, updater and resource packaging behavior remains in Tauri's tested
-; installer template.
-
-Var LynxPreviousInstallDir
-
-; REQ-REL-042: never close a process without the runtime hardware safety gate.
-; The installer cannot query that gate, so running processes block installation.
-!macro LynxRejectRunning executableName
-  nsis_tauri_utils::FindProcessCurrentUser "${executableName}"
-  Pop $R0
-  ; Plugin result 1 alone means absent. Unknown/error results fail closed.
-  ${If} $R0 != 1
-    SetErrorLevel 2
-    IfSilent +2
-      MessageBox MB_OK|MB_ICONEXCLAMATION "${executableName} is still running, or its state could not be checked. Wait for hardware tasks to finish, exit LYNX normally, then run the installer again. No process has been stopped."
-    Abort
-  ${EndIf}
-!macroend
-
+; Full current-user Tauri NSIS bundle. Upgrade preparation is delayed until
+; the Install section, including for silent installs and same-version repairs.
 !include "${__FILEDIR__}\imager-process-guard.nsh"
-!macro LynxRequireIdleProcesses
-  !insertmacro ImagerRequireIdle
-!macroend
+!define ImagerUpgradeScript "${__FILEDIR__}\imager-upgrade.ps1"
+!define ImagerLocationScript "${__FILEDIR__}\imager-install-location.ps1"
+!define ImagerSkinInclude "${__FILEDIR__}\imager-installer-ui.nsh"
 
-; Replace Tauri's default force-close path for both install and uninstall.
 !ifmacrodef CheckIfAppIsRunning
   !macroundef CheckIfAppIsRunning
 !endif
 !macro CheckIfAppIsRunning executableName productName
-  !insertmacro LynxRejectRunning "${executableName}"
+  !insertmacro ImagerRequireIdle
 !macroend
 
-; Tauri includes hooks before !addplugindir. Defer plugin commands until MUI
-; emits .onGUIInit after plugin registration. Preserve MUI's standard dialog
-; initialization and both optional callbacks (NSIS MUI2 Interface.nsh).
-!macroundef MUI_FUNCTION_GUIINIT
-!macro MUI_FUNCTION_GUIINIT
-  Function .onGUIInit
-    !insertmacro LynxRequireIdleProcesses
-    !insertmacro MUI_GUIINIT_OUTERDIALOG ""
-    !ifdef MUI_PAGE_FUNCTION_GUIINIT
-      Call "${MUI_PAGE_FUNCTION_GUIINIT}"
-    !endif
-    !ifdef MUI_CUSTOMFUNCTION_GUIINIT
-      Call "${MUI_CUSTOMFUNCTION_GUIINIT}"
-    !endif
-  FunctionEnd
-!macroend
-
-!macro NSIS_HOOK_PREUNINSTALL
-  !insertmacro LynxRequireIdleProcesses
-!macroend
+Var LynxPreviousInstallDir
+Var LynxInstallRoot
+Var LynxRemovePrevious
 
 !macro NSIS_HOOK_PREINSTALL
-  !ifdef LYNX_IMAGER_LOCAL_TEST
-    !insertmacro LynxRequireIdleProcesses
-  !else
-  SetShellVarContext current
-  ReadRegStr $LynxPreviousInstallDir SHCTX "${MANUPRODUCTKEY}" ""
+  !ifndef LYNX_IMAGER_LOCAL_TEST
+    SetShellVarContext current
+    SetOutPath "$TEMP"
+    CreateDirectory "$LOCALAPPDATA\DshanPI\${PRODUCTNAME}"
+    ; Hold an exclusive per-user file handle through the end of installation.
+    System::Call 'kernel32::CreateFileW(w "$LOCALAPPDATA\DshanPI\${PRODUCTNAME}\install.lock", i 0x40000000, i 0, p 0, i 4, i 0x80, p 0) p.r0'
+    ${If} $0 == -1
+      !ifmacrodef ImagerReason
+        !insertmacro ImagerReason "lock"
+      !endif
+      SetErrorLevel 2
+      MessageBox MB_OK|MB_ICONEXCLAMATION "无法开始安装。请确认其他安装程序已退出，然后重试。" /SD IDOK
+      Abort
+    ${EndIf}
+    ReadRegStr $LynxPreviousInstallDir SHCTX "${MANUPRODUCTKEY}" ""
+    InitPluginsDir
+    File /oname=$PLUGINSDIR\imager-process-guard.ps1 "${ImagerGuardScript}"
+    File /oname=$PLUGINSDIR\imager-upgrade.ps1 "${ImagerUpgradeScript}"
+    File /oname=$PLUGINSDIR\imager-install-location.ps1 "${ImagerLocationScript}"
+    ${If} $LynxPreviousInstallDir != ""
+      !insertmacro ImagerStage "previous"
+    ${EndIf}
+    ; A 32-bit PowerShell cannot read the executable path of the x64 GUI.
+    StrCpy $0 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+    IfFileExists "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" 0 +2
+      StrCpy $0 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    nsExec::ExecToStack '"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\imager-upgrade.ps1" -ProductName "${PRODUCTNAME}" -Manufacturer "${MANUFACTURER}" -Version "${VERSION}"'
+    Pop $R0
+    Pop $R1
+    ${If} $R0 != 0
+      !insertmacro ImagerDetail "$R1"
+      SetErrorLevel 2
+      ${If} $R0 == 2
+        !ifmacrodef ImagerReason
+          !insertmacro ImagerReason "busy"
+        !endif
+        MessageBox MB_OK|MB_ICONEXCLAMATION "LYNX Imager 仍在运行。请等烧录任务完成，或正常退出软件后重试。" /SD IDOK
+      ${ElseIf} $R0 == 5
+        !insertmacro ImagerReason "path"
+        MessageBox MB_OK|MB_ICONSTOP "无法使用所选安装目录。" /SD IDOK
+      ${Else}
+        !insertmacro ImagerReason "previous"
+        MessageBox MB_OK|MB_ICONSTOP "无法安全卸载旧版本。请检查原安装目录，或从 Windows 设置中卸载后重试。" /SD IDOK
+      ${EndIf}
+      Abort
+    ${EndIf}
 
-  ; Also runs for silent installs, before any overwrite/cleanup.
-  !insertmacro LynxRequireIdleProcesses
-
-  ; Install into a fresh, versioned program directory. User data and keyring
-  ; state live outside this tree and are intentionally preserved.
-  System::Call 'kernel32::GetTickCount() i .r0'
-  StrCpy $INSTDIR "$LOCALAPPDATA\DshanPI\LYNX Imager\app-${VERSION}-$0"
-  SetOutPath $INSTDIR
+    ${If} $LynxRemovePrevious != 1
+      ClearErrors
+      FileOpen $0 "$PLUGINSDIR\prepared-dir.txt" r
+      FileReadUTF16LE $0 $INSTDIR
+      FileClose $0
+      ${If} ${Errors}
+        !insertmacro ImagerReason "path"
+        SetErrorLevel 2
+        Abort
+      ${EndIf}
+      ${GetParent} "$INSTDIR" $LynxInstallRoot
+      SetOutPath "$INSTDIR"
+    ${EndIf}
   !endif
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
   !ifndef LYNX_IMAGER_LOCAL_TEST
-  ; Remove only a path previously registered by LYNX. Locked legacy helpers
-  ; are deferred with /REBOOTOK and cannot roll back the completed install.
-  StrCmp $LynxPreviousInstallDir "" lynx_previous_cleanup_done
-  StrCmp $LynxPreviousInstallDir "$INSTDIR" lynx_previous_cleanup_done
-  StrCpy $1 "$LOCALAPPDATA\DshanPI\LYNX Imager\app-"
-  StrLen $2 $1
-  StrCpy $3 $LynxPreviousInstallDir $2
-  StrCmp $3 $1 lynx_previous_cleanup_allowed lynx_previous_cleanup_done
-  lynx_previous_cleanup_allowed:
-    RMDir /r /REBOOTOK "$LynxPreviousInstallDir"
-  lynx_previous_cleanup_done:
+    WriteRegStr SHCTX "${MANUPRODUCTKEY}" "InstallRoot" "$LynxInstallRoot"
+    ; /UPDATE preserves existing shortcuts. Retarget those that still refer
+    ; to the old versioned directory, including optional desktop shortcuts.
+    ${If} $LynxPreviousInstallDir != ""
+      !insertmacro IsShortcutTarget "$DESKTOP\${PRODUCTNAME}.lnk" "$LynxPreviousInstallDir\${MAINBINARYNAME}.exe"
+      Pop $0
+      ${If} $0 == 1
+        !insertmacro SetShortcutTarget "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+      ${EndIf}
+      !insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$LynxPreviousInstallDir\${MAINBINARYNAME}.exe"
+      Pop $0
+      ${If} $0 == 1
+        !insertmacro SetShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+      ${EndIf}
+    ${EndIf}
   !endif
 !macroend

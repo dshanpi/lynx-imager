@@ -37,7 +37,7 @@ fn line(reader: &mut BufReader<TcpStream>) -> Result<String, String> {
 fn perform(
     req: Request,
     input: impl Read,
-    mut progress: impl FnMut(&str, u64),
+    mut progress: impl FnMut(&str, u64) -> Result<(), String>,
 ) -> Result<(), String> {
     fits(&req.card, &req.image)?;
     if !host::list()?.contains(&req.card) {
@@ -138,10 +138,11 @@ pub fn entry() -> Option<i32> {
                     phase: phase.to_owned(),
                     bytes,
                 };
-                let _ = packet(&mut stream, &serde_json::to_vec(&p).unwrap());
+                packet(&mut stream, &serde_json::to_vec(&p).unwrap())?;
                 last = Instant::now();
                 prev = phase.to_owned();
             }
+            Ok(())
         });
         let done = serde_json::json!({"done":true,"error":result.as_ref().err()});
         packet(&mut stream, &serde_json::to_vec(&done).unwrap())?;

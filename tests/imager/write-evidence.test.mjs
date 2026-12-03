@@ -141,7 +141,12 @@ test('startup acceptance stays with the exact task, device and image', () => {
   assert.equal(selectBootAcceptance([passed], scope.taskId, 42, hash)?.coldBoot, true);
 });
 
-test('actual React pages render confirm, execution, independent result stages and actionable failures', async () => {
+test('actual React pages render confirm, execution, independent result stages and actionable failures', async (t) => {
+  // The desktop settings read the user agent when these pages are loaded.
+  if (!globalThis.navigator) {
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Linux' }, configurable: true });
+    t.after(() => Reflect.deleteProperty(globalThis, 'navigator'));
+  }
   const server = await createServer({
     server: { middlewareMode: true, hmr: false },
     appType: 'custom',

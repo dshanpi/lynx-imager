@@ -18,8 +18,8 @@ function Invoke-Installer([string]$Path, [string[]]$Arguments) {
 }
 
 function Get-InstalledDirectory([string]$Version) {
-  $directory = (Get-ItemProperty 'HKCU:\Software\DshanPI\LYNX').'(default)'
-  $displayVersion = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LYNX').DisplayVersion
+  $directory = (Get-ItemProperty 'HKCU:\Software\DshanPI\LYNX Imager').'(default)'
+  $displayVersion = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LYNX Imager').DisplayVersion
   if ($displayVersion -ne $Version) { throw "Installed version is $displayVersion, expected $Version" }
   if ($directory -notmatch "app-$([regex]::Escape($Version))-\d+$") {
     throw "Incorrect versioned install directory: $directory"
@@ -28,29 +28,39 @@ function Get-InstalledDirectory([string]$Version) {
   return $directory
 }
 
-function Test-Application([string]$Directory) {
+function Start-TestApplication([string]$Directory) {
   $application = Start-Process -FilePath (Join-Path $Directory 'lynx-imager.exe') -PassThru
   Start-Sleep -Seconds 10
   if ($application.HasExited) { throw "Installed LYNX exited early with $($application.ExitCode)." }
-  # Normal close goes through LYNX's hardware/task shutdown guard.
-  if (-not $application.CloseMainWindow()) { throw 'LYNX did not expose a closable window.' }
-  if (-not $application.WaitForExit(15000)) { throw 'LYNX rejected or did not complete normal shutdown.' }
+  if (!$application.MainWindowHandle) { throw 'LYNX did not expose a closable window.' }
+  return $application
+}
+
+function Assert-Replaced($Application, [string]$PreviousDirectory) {
+  if (!$Application.WaitForExit(2000) -or $Application.ExitCode -ne 0) { throw 'Installer did not close the running application normally.' }
+  if (Test-Path (Join-Path $PreviousDirectory 'lynx-imager.exe')) { throw 'Installer left the previous executable behind.' }
 }
 
 if ($BaselineInstaller) {
   Invoke-Installer $BaselineInstaller @('/S')
   $baselineDirectory = Get-InstalledDirectory $BaselineVersion
-  Test-Application $baselineDirectory
+  $baselineApplication = Start-TestApplication $baselineDirectory
 }
-Invoke-Installer $CurrentInstaller @('/S')
+$customRoot = Join-Path $env:TEMP ("LYNX Install " + [Guid]::NewGuid().ToString('N'))
+Invoke-Installer $CurrentInstaller @('/S', "/D=$customRoot")
 $directory = Get-InstalledDirectory $expectedVersion
+if ((Split-Path $directory) -ne $customRoot) { throw 'Installer ignored the selected folder.' }
 if ($BaselineInstaller -and $directory -eq $baselineDirectory) { throw 'Upgrade reused the old program directory.' }
-Test-Application $directory
+if ($BaselineInstaller) { Assert-Replaced $baselineApplication $baselineDirectory }
+$application = Start-TestApplication $directory
 
 # Same-version reinstall is required even when 0.1.0 has no upgrade baseline.
 Invoke-Installer $CurrentInstaller @('/S', '/UPDATE')
+Assert-Replaced $application $directory
 $directory = Get-InstalledDirectory $expectedVersion
-Test-Application $directory
+if ((Split-Path $directory) -ne $customRoot) { throw 'Reinstallation lost the selected folder.' }
+$application = Start-TestApplication $directory
+if (!$application.CloseMainWindow() -or !$application.WaitForExit(15000)) { throw 'New installation did not close normally.' }
 Invoke-Installer (Join-Path $directory 'uninstall.exe') @('/S')
 $deadline = (Get-Date).AddSeconds(30)
 while ((Test-Path (Join-Path $directory 'lynx-imager.exe')) -and (Get-Date) -lt $deadline) {

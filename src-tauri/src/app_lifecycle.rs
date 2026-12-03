@@ -3,7 +3,7 @@ use crate::{
     adb, auth, ch347, cloud_sync, diagnostics, gateway, hardware_monitor, hardware_safety,
     learning, mcu, records, serial, supervisor, task_bar, tcp, workbench,
 };
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 
 pub fn manage_runtime_state(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
@@ -16,6 +16,7 @@ pub fn manage_runtime_state(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         .manage(Arc::new(serial::SerialState::new()))
         .manage(tcp::TcpState::new())
         .manage(hardware_safety::HardwareSafetyState::default())
+        .manage(Mutex::new(HardwareClose::Idle))
         .manage(Arc::new(hardware_monitor::HardwareMonitorState::default()))
         .manage(mcu::McuState::default())
         .manage(mcu::mcp::McuMcpGatewayState::default())
@@ -134,23 +135,73 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum HardwareClose {
+    Idle,
+    Pending(u32),
+    Confirmed,
+}
+
+fn should_block_close(app: &tauri::AppHandle) -> bool {
+    let state = app.state::<Mutex<HardwareClose>>();
+    if *state.lock().unwrap() == HardwareClose::Confirmed {
+        return false;
+    }
+    let reasons = hardware_safety::active_reasons(app);
+    if reasons.is_empty() {
+        return false;
+    }
+    let request_id = {
+        let mut current = state.lock().unwrap();
+        match *current {
+            HardwareClose::Confirmed => return false,
+            HardwareClose::Pending(id) => id,
+            HardwareClose::Idle => {
+                let id = rand::random();
+                *current = HardwareClose::Pending(id);
+                id
+            }
+        }
+    };
+    log::info!("Waiting for hardware shutdown choice: {}", reasons.join("; "));
+    if let Err(error) = app.emit_to("main", "hardware-close-blocked", request_id) {
+        log::error!("Could not show hardware shutdown confirmation: {error}");
+    }
+    true
+}
+
+#[tauri::command]
+pub fn resolve_hardware_close(
+    window: tauri::WebviewWindow,
+    request_id: u32,
+    force: bool,
+) -> Result<(), String> {
+    let app = window.app_handle();
+    let state = app.state::<Mutex<HardwareClose>>();
+    {
+        let mut current = state.lock().unwrap();
+        if window.label() != "main" || *current != HardwareClose::Pending(request_id) {
+            return Err("退出请求已失效，请重新关闭窗口。".into());
+        }
+        *current = if force {
+            HardwareClose::Confirmed
+        } else {
+            HardwareClose::Idle
+        };
+    }
+    if force {
+        log::warn!("User confirmed shutdown with active hardware tasks");
+        crate::process::stop_hardware_helpers_for_exit();
+        app.exit(0);
+    }
+    Ok(())
+}
+
 pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
         log::info!("LYNX_LIFECYCLE_WINDOW_CLOSE_REQUESTED");
-        if let Some(monitor) = window
-            .app_handle()
-            .try_state::<Arc<hardware_monitor::HardwareMonitorState>>()
-        {
-            monitor.shutdown(window.app_handle());
-        }
-        let reasons = hardware_safety::active_reasons(window.app_handle());
-        if !reasons.is_empty() {
+        if window.label() == "main" && should_block_close(window.app_handle()) {
             api.prevent_close();
-            log::warn!(
-                "Blocked LYNX window close while hardware task is active: {}",
-                reasons.join("; ")
-            );
-            let _ = window.emit("hardware-close-blocked", reasons);
         } else {
             log::info!("LYNX_LIFECYCLE_WINDOW_CLOSE_ALLOWED");
         }
@@ -160,22 +211,20 @@ pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
 pub fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     if let tauri::RunEvent::ExitRequested { api, .. } = event {
         log::info!("LYNX_LIFECYCLE_EXIT_REQUESTED");
-        if let Some(monitor) = app.try_state::<Arc<hardware_monitor::HardwareMonitorState>>() {
-            monitor.shutdown(app);
-        }
-        let reasons = hardware_safety::active_reasons(app);
-        if !reasons.is_empty() {
+        if app.get_webview_window("main").is_some() && should_block_close(app) {
             api.prevent_exit();
-            log::warn!(
-                "Blocked LYNX exit while hardware task is active: {}",
-                reasons.join("; ")
-            );
-            let _ = app.emit("hardware-close-blocked", reasons);
         } else {
             log::info!("LYNX_LIFECYCLE_EXIT_ALLOWED");
         }
     } else if let tauri::RunEvent::Exit = event {
         log::info!("LYNX_LIFECYCLE_EXIT_CLEANUP");
+        // A forced close must also work if a hardware driver is stuck in I/O.
+        // Joining the monitoring thread is only appropriate on normal shutdown.
+        if *app.state::<Mutex<HardwareClose>>().lock().unwrap() != HardwareClose::Confirmed {
+            if let Some(monitor) = app.try_state::<Arc<hardware_monitor::HardwareMonitorState>>() {
+                monitor.shutdown(app);
+            }
+        }
         let workbench = app.state::<Arc<workbench::WorkbenchState>>();
         workbench::ssh_terminal::shutdown_all(workbench.inner());
         log::info!("LYNX_LIFECYCLE_EXIT_COMPLETE");

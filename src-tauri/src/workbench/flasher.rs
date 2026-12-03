@@ -1898,15 +1898,7 @@ pub(crate) fn run_flasher(
     command.env("LYNX_FLASH_CANCEL_FILE", cancellation_marker.path());
     configure_background_command(&mut command);
     crate::flash_owner::check_start(&device.flasher_kind)?;
-    let mut child = command.spawn().map_err(|e| format!("FLASHER_START:{e}"))?;
-    let process_job = match crate::process::ProcessJob::attach(&child) {
-        Ok(job) => job,
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error);
-        }
-    };
+    let (mut child, process_job) = crate::process::ProcessJob::spawn(&mut command, "FLASHER_START")?;
     let stdout = child
         .stdout
         .take()
@@ -2211,17 +2203,7 @@ fn probe_flasher_version(kind: &str, executable: &Path) -> String {
 fn command_output_with_timeout(command: &mut Command, timeout: Duration) -> Result<Output, String> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     configure_background_command(command);
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("FLASHER_START:{error}"))?;
-    let process_job = match crate::process::ProcessJob::attach(&child) {
-        Ok(job) => job,
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error);
-        }
-    };
+    let (mut child, process_job) = crate::process::ProcessJob::spawn(command, "FLASHER_START")?;
     let stdout = child
         .stdout
         .take()

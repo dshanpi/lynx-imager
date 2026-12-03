@@ -40,6 +40,13 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "installerIcon": "packaging/windows/installer.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "template": "../scripts/imager-tauri-installer.nsi",
         "installerHooks": "../scripts/windows-installer-hooks.nsh"
       }
     },

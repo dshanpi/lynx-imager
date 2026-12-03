@@ -1209,17 +1209,8 @@ fn supervise_mainline_worker(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     crate::process::configure_background_command(&mut command);
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("MAINLINE_WORKER_START:{error}"))?;
-    let process_job = match crate::process::ProcessJob::attach(&child) {
-        Ok(job) => job,
-        Err(error) => {
-            let _ = child.kill();
-            let _ = wait_mainline_worker_exit(&mut child);
-            return Err(error);
-        }
-    };
+    let (mut child, process_job) =
+        crate::process::ProcessJob::spawn(&mut command, "MAINLINE_WORKER_START")?;
     let stdout = child
         .stdout
         .take()

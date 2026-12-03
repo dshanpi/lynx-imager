@@ -1,4 +1,33 @@
 use std::process::{Child, Command};
+use std::sync::Mutex;
+
+struct HardwareHelpers {
+    exiting: bool,
+    #[cfg(unix)]
+    groups: std::collections::BTreeSet<libc::pid_t>,
+}
+
+static HARDWARE_HELPERS: Mutex<HardwareHelpers> = Mutex::new(HardwareHelpers {
+    exiting: false,
+    #[cfg(unix)]
+    groups: std::collections::BTreeSet::new(),
+});
+
+pub(crate) fn stop_hardware_helpers_for_exit() {
+    // Serialize with spawn + attachment. Windows closes the Job Object handles
+    // on process exit. On Unix the kernel leaves child groups alive by default.
+    let mut helpers = HARDWARE_HELPERS.lock().unwrap();
+    helpers.exiting = true;
+    #[cfg(unix)]
+    for &group in &helpers.groups {
+        if unsafe { libc::kill(-group, libc::SIGKILL) } != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                log::warn!("Could not stop hardware helper group {group}: {error}");
+            }
+        }
+    }
+}
 
 /// Configure a child process that runs behind the GUI without opening a
 /// separate console window. Other platforms do not need special handling.
@@ -39,6 +68,28 @@ pub(crate) struct ProcessJob {
 }
 
 impl ProcessJob {
+    pub(crate) fn spawn(command: &mut Command, error_prefix: &str) -> Result<(Child, Self), String> {
+        #[allow(unused_mut)]
+        let mut helpers = HARDWARE_HELPERS.lock().unwrap();
+        if helpers.exiting {
+            return Err("应用正在退出".into());
+        }
+        let mut child = command.spawn().map_err(|e| format!("{error_prefix}:{e}"))?;
+        match Self::attach(&child) {
+            Ok(job) => {
+                #[cfg(unix)]
+                helpers.groups.insert(job.process_group);
+                Ok((child, job))
+            }
+            Err(error) => {
+                drop(helpers);
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(error)
+            }
+        }
+    }
+
     pub(crate) fn attach(child: &Child) -> Result<Self, String> {
         #[cfg(windows)]
         {
@@ -172,6 +223,8 @@ impl ProcessJob {
 
 impl Drop for ProcessJob {
     fn drop(&mut self) {
+        #[cfg(unix)]
+        HARDWARE_HELPERS.lock().unwrap().groups.remove(&self.process_group);
         #[cfg(windows)]
         unsafe {
             let _ = windows::Win32::Foundation::CloseHandle(self.handle);
