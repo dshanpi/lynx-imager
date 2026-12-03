@@ -139,6 +139,7 @@ def run(ui, temp):
     if candidate:
         folder = Path(candidate)
         local(ui,'f101')
+        route(ui,'mainline_spinor')
         ui.pick(folder/'nekobox-full.img','选择镜像…')
         ui.pick(folder/'f101-original-ram-loader.img','选择引导包…')
         ui.pick(folder/'candidate.json','选择参考清单…')

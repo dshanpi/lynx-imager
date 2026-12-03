@@ -1,8 +1,7 @@
 //! Pluggable relay-power adapters (ASCII USB CDC and Lynx Power GPIO).
 
-use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use regex::Regex;
@@ -335,16 +334,6 @@ struct Ch347ActionPlan {
     final_state: &'static str,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Ch347GpioShadow {
-    enable: u8,
-    dir_out: u8,
-    data_out: u8,
-}
-
-static CH347_GPIO_SHADOWS: LazyLock<Mutex<HashMap<String, Ch347GpioShadow>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
 fn default_true() -> bool {
     true
 }
@@ -586,17 +575,11 @@ fn execute_ch347(
     .map_err(|error| format!("POWER_ADAPTER_RESOLVE:{error}"))?;
     crate::ch347::commands::open_core(ch347.inner().as_ref(), controller_index)
         .map_err(|error| format!("POWER_ADAPTER_OPEN:{error}"))?;
-    let controller_key = if device.power_controller_serial.trim().is_empty() {
-        format!("index:{controller_index}")
-    } else {
-        format!("serial:{}", device.power_controller_serial.trim())
-    };
     let result = (|| {
         set_ch347_gpio_mask(
             ch347.inner().as_ref(),
             profile,
             controller_index,
-            &controller_key,
             mask,
             plan.first_asserted,
         )?;
@@ -606,7 +589,6 @@ fn execute_ch347(
                 ch347.inner().as_ref(),
                 profile,
                 controller_index,
-                &controller_key,
                 mask,
                 final_asserted,
             )?;
@@ -656,7 +638,6 @@ fn set_ch347_gpio_mask(
     state: &crate::ch347::Ch347State,
     profile: &Ch347GpioProfile,
     controller_index: u32,
-    controller_key: &str,
     mask: u8,
     asserted: bool,
 ) -> Result<(), String> {
@@ -665,33 +646,11 @@ fn set_ch347_gpio_mask(
     } else {
         !asserted
     };
-    let mut shadows = CH347_GPIO_SHADOWS
-        .lock()
-        .map_err(|_| "POWER_ADAPTER_STATE_LOCK".to_owned())?;
-    let current = shadows.get(controller_key).copied().unwrap_or_default();
-    let next = update_gpio_shadow(current, mask, high);
-    crate::ch347::commands::gpio_set_core(
-        state,
-        controller_index,
-        next.enable,
-        next.dir_out,
-        next.data_out,
-    )
-    .map_err(|error| format!("POWER_ADAPTER_CHANNEL:{error}"))?;
-    shadows.insert(controller_key.to_owned(), next);
-    Ok(())
-}
-
-fn update_gpio_shadow(current: Ch347GpioShadow, mask: u8, high: bool) -> Ch347GpioShadow {
-    Ch347GpioShadow {
-        enable: current.enable | mask,
-        dir_out: current.dir_out | mask,
-        data_out: if high {
-            current.data_out | mask
-        } else {
-            current.data_out & !mask
-        },
-    }
+    // iEnable selects the pins written by this command. Replaying cached values
+    // here could undo a more recent relay command from port management.
+    let (enable, dir, data) = crate::ch347::relay_output(mask, high);
+    crate::ch347::commands::gpio_set_core(state, controller_index, enable, dir, data)
+        .map_err(|error| format!("POWER_ADAPTER_CHANNEL:{error}"))
 }
 
 fn execute_ascii(
@@ -805,6 +764,7 @@ fn decode_line_ending(value: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{collections::HashMap, sync::Mutex};
 
     fn state_with_migrated_database() -> WorkbenchState {
         let db = rusqlite::Connection::open_in_memory().expect("open test database");
@@ -1096,28 +1056,5 @@ mod tests {
                 final_state: "on"
             }
         );
-    }
-
-    #[test]
-    fn ch347_gpio_updates_preserve_other_power_control_pins() {
-        let power = 1 << 4;
-        let boot = 1 << 5;
-        let reset = 1 << 6;
-
-        let state = update_gpio_shadow(Ch347GpioShadow::default(), power, false);
-        let state = update_gpio_shadow(state, boot, true);
-        assert_eq!(state.enable, power | boot);
-        assert_eq!(state.dir_out, power | boot);
-        assert_eq!(state.data_out, boot);
-
-        let state = update_gpio_shadow(state, power, true);
-        assert_eq!(state.data_out, power | boot);
-        let state = update_gpio_shadow(state, reset, true);
-        let state = update_gpio_shadow(state, reset, false);
-        assert_eq!(state.enable, power | boot | reset);
-        assert_eq!(state.data_out, power | boot);
-
-        let state = update_gpio_shadow(state, boot, false);
-        assert_eq!(state.data_out, power);
     }
 }

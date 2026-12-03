@@ -42,14 +42,26 @@ test('local station supports authenticated discovery and job queries', {
     await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
     const reply = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     assert.deepEqual(reply.result.tools.map((t) => t.name).sort(), [
-      'lynx_bind', 'lynx_boot_mode_guide', 'lynx_detect', 'lynx_flash', 'lynx_job', 'lynx_ports',
+      'lynx_bind', 'lynx_boot_mode_guide', 'lynx_detect', 'lynx_flash', 'lynx_job', 'lynx_ports', 'lynx_power',
     ]);
     const guide = reply.result.tools.find((tool) => tool.name === 'lynx_boot_mode_guide');
     assert.equal(guide.annotations.readOnlyHint, true);
     assert.equal(guide.annotations.destructiveHint, false);
     const call = (id, name, args) => post({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
     const ports = await call(3, 'lynx_ports', {});
-    assert.ok(JSON.parse(ports.result.content[0].text).ports);
+    const listing = JSON.parse(ports.result.content[0].text).ports;
+    assert.ok(listing);
+    for (const port of Object.values(listing)) {
+      assert.ok(Object.hasOwn(port, 'model') && Object.hasOwn(port, 'serial'));
+      assert.equal(typeof port.physical, 'string');
+      assert.ok(Object.hasOwn(port, 'power'));
+      if (port.serial !== null) {
+        assert.ok(port.serial.port);
+        assert.ok(['online', 'offline', 'unknown'].includes(port.serial.status));
+      }
+    }
+    const rejectedPower = await call(12, 'lynx_power', {port:'missing-' + randomUUID(),action:'off'});
+    assert.ok(rejectedPower.result?.isError || rejectedPower.error);
     const missing = await call(4, 'lynx_job', { id: 'missing-' + randomUUID() });
     assert.ok(missing.result?.isError || missing.error);
     const selections = [

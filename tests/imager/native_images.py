@@ -95,6 +95,7 @@ def prepare_f101(ui, fixtures):
     """Return on step 2 with checked real files; no USB access."""
     paths = image_fixtures(fixtures)
     local(ui, "f101")
+    route(ui, "mainline_spinor")
     ui.pick(paths["raw"], "选择镜像…")
     ui.text(paths["raw"].name)
     ui.wait(lambda: ui.web.find("button", "分析系统镜像"), "image identity ready")
@@ -154,6 +155,7 @@ def run(ui, fixtures):
     bound_candidate=dict(id="qa-candidate",deviceId=19,boardUid=uid,manifest=manifest,imagePath=str(files["raw"]),loaderPath=str(files["loader"]))
     ui.board("f101")
     ui.next()
+    route(ui, "mainline_spinor")
     ui.text("玄铁 C907 · RISC-V")
     assert ui.js("return document.querySelector('.v2c-tabs [aria-pressed=true]').innerText.trim()==='本地文件'")
     assert ui.js("return !document.querySelector('.v2c-device-select,.image-desk-checklist')")
@@ -265,6 +267,7 @@ def run(ui, fixtures):
     next_enabled(ui, True)
 
     local(ui, "f101")
+    route(ui, "mainline_spinor")
     ui.pick(files["unknown"], "选择镜像…")
     ui.text("完整 SPI NOR 镜像")
     ui.click("button", "分析系统镜像")
@@ -300,6 +303,7 @@ def run(ui, fixtures):
     assert not submissions(ui)
 
     local(ui, "t153-emmc")
+    route(ui, "mainline_emmc")
     ui.pick(files["emmc"], "选择镜像…")
     ui.pick(files["loader"], "选择引导包…")
     next_enabled(ui, True)
@@ -307,6 +311,7 @@ def run(ui, fixtures):
     submit(ui,files["emmc"],"mainline_emmc",files["loader"])
 
     local(ui, "t153-emmc")
+    route(ui, "mainline_emmc")
     ui.pick(files["emmc"], "选择镜像…")
     ui.pick(files["corrupt"], "更换系统镜像…")
     ui.text("IMAGEWTY 文件头截断")

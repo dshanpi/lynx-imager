@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { QuickFlash } from './QuickFlash';
 import { PortPanel } from './PortPanel';
 import { BatchPanel } from './BatchPanel';
@@ -87,22 +87,42 @@ export function StationPanel({
   const [pollError, setPollError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const snapshotVersion = useRef(0);
   const refresh = useCallback(async () => {
-    setSnapshot(await invokeCommand('station_state', {}));
+    const version = ++snapshotVersion.current;
+    const next = await invokeCommand('station_state', {});
+    if (version === snapshotVersion.current) setSnapshot(next);
   }, []);
+  async function setPowerControl(enabled: boolean) {
+    await invokeCommand('station_set_power_control', { enabled });
+    // An earlier station read may still return the old preference after this write.
+    snapshotVersion.current++;
+    setSnapshot((current) => current && { ...current, powerControlEnabled: enabled });
+  }
+  async function setLanAccess(enabled: boolean) {
+    await invokeCommand('station_mcp_lan', { enabled });
+    setSnapshot((current) => current && {
+      ...current,
+      lanEnabled: enabled,
+      lanEndpoint: enabled ? current.lanEndpoint : null,
+      lanError: null,
+    });
+    await refresh();
+  }
   useEffect(() => {
     if (mode === 'history') return;
     let active = true;
     let timer = 0;
     async function poll() {
+      const version = snapshotVersion.current;
       try {
         const s = await invokeCommand('station_state', {});
-        if (active) {
+        if (active && version === snapshotVersion.current) {
           setSnapshot(s);
           setPollError('');
         }
       } catch (e) {
-        if (active) setPollError(formatErrorMessage(e));
+        if (active && version === snapshotVersion.current) setPollError(formatErrorMessage(e));
       }
       if (active) timer = window.setTimeout(poll, 1300);
     }
@@ -136,6 +156,7 @@ export function StationPanel({
         readError={pollError}
         actionError={error}
         run={run}
+        onSetLanAccess={setLanAccess}
         port={mcpPort}
         onPortChange={onMcpPortChange}
         onPorts={onOpenPorts}
@@ -162,7 +183,7 @@ export function StationPanel({
           <h1>{titles[mode]}</h1>
           {mode === 'ports' && (
             <p className="ports-purpose">
-              单台烧录成功后，软件会自动绑定本次使用的物理 USB 口和烧录配置。下次可按端口名称快速烧录。
+              单台烧录成功后会自动保存 USB 烧录口。可为每块板绑定调试串口和电源通道。
             </p>
           )}
         </div>
@@ -199,6 +220,7 @@ export function StationPanel({
             data={snapshot}
             busy={busy}
             run={run}
+            onSetPowerControl={setPowerControl}
             onOpenWizard={onOpenWizard}
           />
         )}

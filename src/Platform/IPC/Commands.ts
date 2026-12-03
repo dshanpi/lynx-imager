@@ -183,6 +183,16 @@ export interface HardwareMonitorSnapshot {
  * enabling type-safe invocation through invokeCommand.
  * Command names map to IpcCommandSpec with typed args and result.
  */
+export interface Ch347Device {
+  index: number;
+  controllerId: string | null;
+  name: string;
+  vid: number;
+  pid: number;
+  serialNumber: string;
+  interfaceNumber: number;
+}
+
 export interface IpcCommandMap
   extends RecordCenterCommandMap, SupervisorCommandMap, WorkbenchCommandMap, McuCommandMap {
   hardware_safety_status: IpcCommandSpec<
@@ -1076,17 +1086,7 @@ export interface IpcCommandMap
 
   // ─── CH347 protocol commands ──────────────────────────
 
-  ch347_list_devices: IpcCommandSpec<
-    undefined,
-    Array<{
-      index: number;
-      name: string;
-      vid: number;
-      pid: number;
-      serialNumber: string;
-      interfaceNumber: number;
-    }>
-  >;
+  ch347_list_devices: IpcCommandSpec<undefined, Ch347Device[]>;
   ch347_open: IpcCommandSpec<{ index: number }>;
   ch347_close: IpcCommandSpec<{ index: number }>;
   ch347_i2c_transfer: IpcCommandSpec<

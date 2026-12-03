@@ -22,6 +22,7 @@ const qa = (window.pageFixture = {
   stationLanEndpoint: null,
   stationRecipes: {},
   stationPorts: {},
+  onlinePorts: [],
   stationBusy: [],
   stationReserved: [],
   stationCandidates: {},
@@ -40,7 +41,10 @@ mockIPC(
   async (cmd, args) => {
     qa.calls.push(cmd);
     switch (cmd) {
-      case 'station_state':
+      case 'station_online_ports':
+        if (qa.onlineReadError) throw Error('无法枚举 USB 设备');
+        return qa.onlinePorts;
+      case 'station_state': {
         if (qa.stationReadError) throw Error('无法读取本机服务');
         if (qa.singleFlash && qa.tasks.some(t => t.taskId === 'qa-flash' && t.status === 'success')) {
           const { singlePort: port, options, firmwarePath, deviceId } = qa.singleFlash;
@@ -49,11 +53,18 @@ mockIPC(
           recordSinglePort(port.key, 'USB 端口 ' + port.key, recipe);
           qa.singleFlash = null;
         }
-        return { recipes: qa.stationRecipes, ports: qa.stationPorts, reservedPorts: qa.stationReserved,
+        const snapshot = { recipes: qa.stationRecipes, ports: qa.stationPorts, reservedPorts: qa.stationReserved,
           busy: qa.stationBusy, lastProduct: qa.lastProduct ?? '', batch: qa.stationBatch, batchCapacity: qa.batchCapacity,
           endpoint: qa.stationEndpoint, token: qa.stationToken, lanEnabled: qa.stationLanEnabled,
+          powerControlEnabled: qa.powerControlEnabled ?? false,
           mcpStartupPort: qa.mcpStartupPort, mcpStartupError: null, historyCleanupDays: qa.cleanupDays,
           lanEndpoint: qa.stationLanEndpoint, lanError: null };
+        if (qa.holdNextSnapshot) {
+          qa.holdNextSnapshot = false;
+          await new Promise(resolve => { qa.releaseSnapshot = resolve; });
+        }
+        return snapshot;
+      }
       case 'station_recipe':
         if (args.createOnly && Object.hasOwn(qa.stationRecipes, args.recipe.name))
           throw Error('已有同名配置');
@@ -110,6 +121,25 @@ mockIPC(
         port.enabled = args.enabled;
         return;
       }
+      case 'station_bind_serial':
+        qa.stationPorts[args.name].serial = args.serial;
+        return;
+      case 'station_set_power_control':
+        if (qa.powerPreferenceGate) await qa.powerPreferenceGate;
+        if (qa.powerPreferenceError) throw Error(qa.powerPreferenceError);
+        qa.powerControlEnabled = args.enabled;
+        return;
+      case 'station_power_controllers':
+        if (!qa.powerControlEnabled) throw Error('电源控制已关闭');
+        qa.powerScans = (qa.powerScans ?? 0) + 1;
+        return qa.powerDevices ?? [];
+      case 'station_bind_power':
+        qa.stationPorts[args.name].power = args.binding;
+        return;
+      case 'station_power':
+        (qa.powerCommands ??= []).push({name:args.name,action:args.action,expected:args.expected});
+        if (qa.powerCommandGate) await qa.powerCommandGate;
+        return;
       case 'station_forget':
         if (qa.stationBusy.includes(args.name) || qa.stationReserved.includes(args.name)) throw Error('端口正在使用');
         delete qa.stationPorts[args.name];
@@ -161,6 +191,8 @@ mockIPC(
         sessionStorage.qaMcpStartupPort = JSON.stringify(args.port);
         return;
       case 'station_mcp_lan':
+        if (qa.lanPreferenceGate) await qa.lanPreferenceGate;
+        if (qa.lanPreferenceError) throw Error(qa.lanPreferenceError);
         qa.stationLanEnabled = args.enabled;
         sessionStorage.qaMcpLanEnabled = String(args.enabled);
         qa.stationLanEndpoint = args.enabled && qa.stationEndpoint
@@ -228,7 +260,7 @@ mockIPC(
         }
         return;
       case 'plugin:app|version':
-        return '0.1.0-rc.15';
+        return '0.1.0-rc.16';
       case 'get_system_proxy':
         return null;
       case 'plugin:updater|check':
@@ -252,7 +284,7 @@ mockIPC(
       case 'plugin:fs|read_text_file':
         return Array.from(new TextEncoder().encode(localStorage.qaSettings));
       case 'serial_list_ports':
-        return [];
+        return qa.serialPorts ?? [];
       case 'serial_is_open':
         return qa.openPort === args.port;
       case 'serial_wait_and_open':
@@ -276,6 +308,8 @@ mockIPC(
       case 'plugin:dialog|open':
         qa.lastDialog = args.options;
         return qa.nextFile;
+      case 'plugin:dialog|message':
+        return qa.confirmPower ? 'Ok' : 'Cancel';
       case 'plugin:dialog|save':
         qa.exportPending = true;
         return 'C:/qa/exported-record.json';
@@ -429,8 +463,9 @@ mockIPC(
       case 'diagnostics_list_incidents':
       case 'workbench_list_hosts':
       case 'adb_list_devices':
-      case 'ch347_list_devices':
         return [];
+      case 'ch347_list_devices':
+        return qa.powerDevices ?? [];
       default:
         throw Error('Unconfigured test IPC: ' + cmd);
     }

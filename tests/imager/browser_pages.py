@@ -99,6 +99,7 @@ def test_settings_maintenance(page, results):
         pageFixture.stationRecipes = {board:{name:'board'}};
         pageFixture.tasks = [{taskId:'example',status:'success'}];
         pageFixture.mcpStartupPort = 8888;
+        pageFixture.powerControlEnabled = true;
         pageFixture.stationLanEnabled = true;
     }""")
     dialog = page.locator('.settings-maintenance-dialog[open]')
@@ -121,7 +122,7 @@ def test_settings_maintenance(page, results):
     assert page.evaluate("""() => JSON.parse(localStorage.qaSettings).themeMode==='light'
         && JSON.parse(localStorage.qaSettings).firstLaunchComplete
         && JSON.parse(localStorage.qaSettings).lastImagePath==='firmware.img'
-        && pageFixture.mcpStartupPort===null && !pageFixture.stationLanEnabled
+        && pageFixture.mcpStartupPort===null && !pageFixture.stationLanEnabled && !pageFixture.powerControlEnabled
         && !!pageFixture.stationPorts.usb && pageFixture.tasks.length===1
         && !localStorage['lynx-imager.skip-write-reminder.v1']""")
     page.evaluate("pageFixture.stationBusy=['usb']")
@@ -155,6 +156,178 @@ def test_settings_maintenance(page, results):
     expect(page.get_by_role('heading', name='烧录工作台')).to_be_visible()
     assert page.evaluate("key => !JSON.parse(localStorage[key]).items.length", platforms)
     results.append('数据管理：恢复默认、取消、任务忙时拒绝、分项清理与全部清空持久化')
+
+
+def test_online_ports(page, results):
+    panel = page.get_by_role('region', name='在线烧录端口')
+    expect(panel).to_have_text('暂无在线烧录端口')
+    board = {'physical': 'location:pciroot(0)#usbroot(0)#usb(9)#usb(2)',
+             'location': '9.2', 'vendor': 'rockchip', 'name': '二号工位', 'model': 'RK3576'}
+    fresh = {'physical': '2:9.4', 'location': '2:9.4', 'vendor': 'allwinner', 'name': None, 'model': None}
+    def plug(rows):
+        page.evaluate("""rows => {
+          pageFixture.onlinePorts = rows;
+          return window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {event:'usb-hotplug', payload:{}});
+        }""", rows)
+    plug([board, fresh])
+    expect(panel.get_by_role('listitem')).to_have_count(2)
+    expect(panel).to_contain_text('二号工位 · USB 端口 9.2')
+    expect(panel).to_contain_text('配置 · RK3576')
+    expect(panel).to_contain_text('全志烧录设备')
+    navigation = page.get_by_role('navigation', name='工作台导航')
+    navigation.get_by_role('button', name='端口管理').click()
+    plug([fresh])
+    expect(panel.get_by_role('listitem')).to_have_count(1)
+    expect(panel).not_to_contain_text('RK3576')
+    page.evaluate('pageFixture.onlineReadError = true')
+    plug([])
+    expect(panel).to_have_text('暂时无法检测烧录端口')
+    page.evaluate('pageFixture.onlineReadError = false')
+    plug([])
+    expect(panel).to_have_text('暂无在线烧录端口')
+    navigation.get_by_role('button', name='工作台概览').click()
+    assert 'workbench_start_flash' not in page.evaluate('pageFixture.calls')
+    results.append('全局侧栏实时显示已绑定和新接入的在线设备，拔出、检测失败和恢复均更新')
+
+
+def test_serial_binding(page, results):
+    page.evaluate("""() => {
+      pageFixture.previousPorts = pageFixture.stationPorts;
+      const port = {routes:{}, physical:'usb-a', enabled:true, selected:'RK3576'};
+      pageFixture.stationPorts = {A:port, B:{...port, physical:'usb-b'}};
+      pageFixture.serialPorts = [];
+    }""")
+    navigation = page.get_by_role('navigation', name='工作台导航')
+    navigation.get_by_role('button', name='端口管理').click()
+    first = page.get_by_role('button', name='A 的调试串口：未绑定')
+    first.click()
+    editor = page.get_by_role('group', name='A 的串口绑定')
+    expect(editor.get_by_role('combobox')).to_be_disabled()
+    page.evaluate("""pageFixture.serialPorts = [{name:'COM7',vid:1,pid:2,serialNumber:'board',
+      interfaceNumber:0,description:'USB UART',manufacturer:''}]""")
+    editor.get_by_role('button', name='刷新').click()
+    editor.get_by_role('combobox').select_option('COM7')
+    editor.get_by_role('button', name='保存').click()
+    paired = page.get_by_role('button', name='A 的调试串口：COM7')
+    expect(paired).to_be_visible()
+    page.get_by_role('button', name='B 的调试串口：未绑定').click()
+    other = page.get_by_role('group', name='B 的串口绑定')
+    expect(other.locator('option[value=COM7]')).to_be_disabled()
+    other.get_by_role('button', name='取消').click()
+    page.evaluate('pageFixture.serialPorts = []')
+    paired.click()
+    editor.get_by_role('button', name='解除串口绑定').click()
+    expect(first).to_be_visible()
+    assert page.evaluate("pageFixture.stationPorts.A.selected === 'RK3576'")
+    navigation.get_by_role('button', name='工作台概览').click()
+    page.evaluate("pageFixture.stationPorts = pageFixture.previousPorts")
+    results.append('调试串口绑定、刷新、重复分配拦截与离线解绑')
+
+
+def test_port_power(page, results):
+    page.evaluate("""() => {
+      pageFixture.previousPorts = pageFixture.stationPorts;
+      const port = {routes:{}, enabled:true, selected:'RK3576',agentFlash:true};
+      pageFixture.stationPorts = {A:{...port,physical:'usb-a'}, B:{...port,physical:'usb-b'}};
+      pageFixture.powerDevices = [{index:1, name:'CH347F: CH347F.M0:USB2.0 To SPI&I2C&JTAG&SWD', controllerId:'power-A'}];
+      pageFixture.powerCommands = [];
+      pageFixture.powerScans = 0;
+      pageFixture.powerCallBaseline = pageFixture.calls.length;
+    }""")
+    nav = page.get_by_role('navigation', name='工作台导航')
+    nav.get_by_role('button', name='端口管理').click()
+    bind = page.get_by_role('button', name='A 的电源：未绑定')
+    toggle = page.get_by_role('switch', name='电源控制', exact=True)
+    expect(toggle).not_to_be_checked()
+    expect(bind).to_be_disabled()
+    unrelated = page.get_by_role('button', name='管理 B', exact=True)
+    page.evaluate('pageFixture.powerPreferenceGate = new Promise(r => { pageFixture.finishPreference = r }); void 0')
+    toggle.click()
+    expect(toggle).to_be_checked()
+    expect(unrelated).to_be_enabled()
+    expect(bind).to_be_disabled()
+    page.evaluate("pageFixture.powerPreferenceError='保存失败'; pageFixture.finishPreference()")
+    expect(page.get_by_role('alert')).to_contain_text('保存失败')
+    expect(toggle).not_to_be_checked()
+    page.evaluate('pageFixture.powerPreferenceError = null; pageFixture.holdNextSnapshot = true')
+    page.wait_for_function('!!pageFixture.releaseSnapshot')
+    toggle.check()
+    bind.click()
+    form = page.get_by_role('group', name='A 的电源绑定')
+    grant = form.get_by_role('switch', name='允许 Agent 控制此口电源')
+    expect(grant).to_be_checked()
+    page.evaluate('async () => { pageFixture.releaseSnapshot(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))) }')
+    expect(toggle).to_be_checked()
+    expect(grant).to_be_visible()
+    assert page.evaluate("!pageFixture.calls.slice(pageFixture.powerCallBaseline).some(c => ['station_power_controllers','ch347_list_devices','ch347_open'].includes(c))")
+    form.get_by_role('button', name='检测控制器').click()
+    form.get_by_label('电源控制器').select_option(label='DshanPI USBToolBox V1')
+    form.get_by_role('radio', name='GPIO5').check()
+    expect(grant).to_be_checked()
+    form.get_by_role('button', name='保存').click()
+    saved = page.get_by_role('button', name='A 的电源：GPIO5')
+    expect(saved).to_be_visible()
+    assert page.evaluate('pageFixture.powerCommands.length === 0')
+    page.get_by_role('button', name='B 的电源：未绑定').click()
+    other = page.get_by_role('group', name='B 的电源绑定')
+    other_grant = other.get_by_role('switch', name='允许 Agent 控制此口电源')
+    other_grant.uncheck()
+    page.evaluate("pageFixture.powerDevices.push({...pageFixture.powerDevices[0], index:3, controllerId:'power-B'})")
+    other.get_by_role('button', name='检测控制器').click()
+    expect(other.locator('option[value="power-B"]')).to_have_text('DshanPI USBToolBox V1 · #3')
+    other.get_by_label('电源控制器').select_option(label='DshanPI USBToolBox V1 · #1')
+    expect(other.get_by_role('radio', name='GPIO5')).to_be_disabled()
+    other.get_by_role('radio', name='GPIO4').check()
+    other.get_by_label('上电电平').select_option('low')
+    expect(other_grant).not_to_be_checked()
+    other.get_by_role('button', name='保存绑定').click()
+    page.get_by_role('button', name='B 的电源：GPIO4').click()
+    expect(other_grant).not_to_be_checked()
+    other.get_by_role('button', name='关闭').click()
+    saved.click()
+    expect(grant).to_be_checked()
+    toggle.uncheck()
+    expect(form).to_have_count(0)
+    expect(saved).to_be_disabled()
+    assert page.evaluate('pageFixture.stationPorts.A.power.agentControl && pageFixture.powerScans === 2 && pageFixture.powerCommands.length === 0')
+    toggle.check()
+    saved.click()
+    page.evaluate('pageFixture.powerCommandGate = new Promise(r => { pageFixture.finishCommand = r }); void 0')
+    form.get_by_role('button', name='上电', exact=True).click()
+    page.wait_for_function('pageFixture.powerCommands.length === 1')
+    expect(form.get_by_role('button', name='断电', exact=True)).to_be_disabled()
+    expect(unrelated).to_be_enabled()
+    page.evaluate('pageFixture.finishCommand()')
+    expect(form.get_by_role('status')).to_have_text('已发送上电指令')
+    form.get_by_role('button', name='断电', exact=True).click()
+    assert page.evaluate('pageFixture.powerCommands.length === 1')
+    page.evaluate('pageFixture.confirmPower = true')
+    form.get_by_role('button', name='断电', exact=True).click()
+    expect(form.get_by_role('status')).to_have_text('已发送断电指令')
+    assert page.evaluate("""pageFixture.powerCommands.every(c => c.name === 'A' &&
+      c.expected.controllerId === 'power-A' && c.expected.gpio === 5)""")
+    form.get_by_role('radio', name='GPIO5').focus()
+    page.keyboard.press('ArrowRight')
+    expect(form.get_by_role('radio', name='GPIO6')).to_be_checked()
+    expect(grant).to_be_checked()
+    expect(form.get_by_role('button', name='上电', exact=True)).to_be_disabled()
+    form.get_by_role('button', name='关闭').click()
+    page.evaluate('pageFixture.powerDevices = []')
+    saved.click()
+    form.get_by_role('button', name='检测控制器').click()
+    expect(form.get_by_role('button', name='上电', exact=True)).to_be_disabled()
+    expect(form.get_by_label('电源控制器').locator('option:checked')).to_have_text('DshanPI USBToolBox V1（未检测到）')
+    grant.uncheck()
+    form.get_by_role('button', name='保存').click()
+    saved.click()
+    expect(grant).not_to_be_checked()
+    form.get_by_role('button', name='解除电源绑定').click()
+    expect(bind).to_be_visible()
+    assert page.evaluate("pageFixture.stationPorts.A.agentFlash && pageFixture.powerCommands.length === 2 && pageFixture.powerScans === 3")
+    toggle.uncheck()
+    nav.get_by_role('button', name='工作台概览').click()
+    page.evaluate('pageFixture.stationPorts = pageFixture.previousPorts')
+    results.append('电源通道绑定、按端口授权、手动控制、取消断电与离线解绑')
 
 
 def test_chip_wall(page, results):
@@ -227,6 +400,27 @@ def test_mcp_service(page, results):
     expect(start).to_be_disabled()
     expect(startup).to_be_disabled()
     port.fill('18766')
+    page.evaluate("() => { pageFixture.lanPreferenceGate = new Promise(r => { pageFixture.finishLan = r }); }")
+    lan.click()
+    expect(start).to_be_enabled()
+    expect(port).to_be_enabled()
+    expect(startup).to_be_enabled()
+    expect(lan).to_be_checked()
+    expect(lan).to_be_disabled()
+    expect(page.locator('#mcp-service-state')).to_have_text('未启动')
+    page.evaluate("() => { pageFixture.lanPreferenceError = '无法保存局域网设置'; pageFixture.finishLan(); }")
+    expect(page.get_by_role('alert').filter(has_text='无法保存局域网设置')).to_be_visible()
+    expect(lan).not_to_be_checked()
+    page.evaluate("() => { pageFixture.lanPreferenceError = null; pageFixture.releaseSnapshot = null; pageFixture.holdNextSnapshot = true; }")
+    page.wait_for_function("!!pageFixture.releaseSnapshot")
+    lan.check()
+    expect(lan).to_be_enabled()
+    page.evaluate("async () => { pageFixture.releaseSnapshot(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }")
+    expect(lan).to_be_checked()
+    expect(start).to_be_enabled()
+    assert not page.evaluate("pageFixture.calls.includes('station_mcp')")
+    lan.uncheck()
+    expect(lan).to_be_enabled()
     startup.check()
     expect(startup).to_be_checked()
     expect(start).to_be_enabled()
@@ -237,9 +431,18 @@ def test_mcp_service(page, results):
     expect(port).to_be_disabled()
     expect(copy_connection).to_be_enabled()
     check_copy('http://127.0.0.1:18766/mcp')
+    help_panel = page.locator('.mcp-help')
+    help_panel.locator('summary').click()
+    page.evaluate("() => { pageFixture.lanPreferenceGate = new Promise(r => { pageFixture.finishLan = r }); }")
     lan.click()
+    expect(stop).to_be_enabled()
+    expect(lan).to_be_checked()
+    expect(page.locator('#mcp-service-state')).to_have_text('监听中')
+    expect(page.get_by_label('连接地址', exact=True)).to_have_value('http://127.0.0.1:18766/mcp')
+    page.evaluate("pageFixture.finishLan()")
     expect(page.get_by_label('局域网连接地址')).to_have_value('http://192.168.50.10:18766/mcp')
     expect(page.get_by_label('本机连接地址')).to_have_value('http://127.0.0.1:18766/mcp')
+    expect(help_panel).to_have_attribute('open', '')
     home.click()
     expect(home_mcp.get_by_role('button')).to_have_count(1)
     expect(home_mcp.get_by_role('textbox')).to_have_count(0)
@@ -376,7 +579,7 @@ def test_factory_batch(page, results):
 def test_saved_platforms(page, results):
     navigation = page.get_by_role('navigation', name='工作台导航')
     home = navigation.get_by_role('button', name='工作台概览', exact=True)
-    saved = page.get_by_role('region', name='烧录平台配置')
+    saved = page.get_by_role('region', name='已保存的烧录配置')
     shortcuts = saved.locator('.saved-platform-open')
     menu = saved.locator('.saved-platform-menu summary')
     capacity_dialog = page.get_by_role('dialog', name='调整保存上限')
@@ -461,6 +664,8 @@ def test_saved_platforms(page, results):
     page.reload()
     home.click()
     shortcuts.filter(has_text='DshanPI-A1').click()
+    expect(page.get_by_role('button', name='厂商 update.img')).to_have_attribute('aria-pressed', 'true')
+    page.get_by_role('button', name='主线 eMMC 整盘').click()
     page.locator('#v2-step-1').click()
     page.locator('#v2-step-4').click()
     review = page.get_by_role('region', name='确认烧录')
@@ -487,6 +692,48 @@ def test_saved_platforms(page, results):
     results.append('工作台三点菜单可设置上限、添加和批量删除，配置可跨重启恢复并直接进入镜像选择')
 
 
+def test_saved_platform_scroll(page, results):
+    key = 'lynx-imager.saved-platforms.v1'
+    previous = page.evaluate("key => localStorage.getItem(key)", key)
+    platforms = [{'model': 'RK3576', 'medium': 'eMMC', 'boardVariant': f'RK3576 · {i}'} for i in range(1, 21)]
+    page.evaluate("([key, items]) => localStorage.setItem(key, JSON.stringify({capacity: 20, items}))", [key, platforms])
+    page.reload()
+    viewport = page.locator('.saved-platform-list')
+    expect(viewport.get_by_role('button')).to_have_count(20)
+    sample = """async (el, delta) => {
+      const list = el.querySelector('ul');
+      const range = el.scrollHeight;
+      el.scrollBy(0, delta);
+      let min = 0, max = 0;
+      const start = performance.now();
+      while (performance.now() - start < 1500) {
+        await new Promise(requestAnimationFrame);
+        const matrix = list.style.transform ? new DOMMatrix(getComputedStyle(list).transform) : new DOMMatrix();
+        const angle = Math.atan(matrix.b) * 180 / Math.PI;
+        min = Math.min(min, angle); max = Math.max(max, angle);
+        if (Math.abs(angle) > 10.01 || Math.abs(matrix.d - (1 + .006 * Math.abs(angle))) > .001)
+          throw Error('倾斜角或拉伸比例超出范围');
+        if (el.scrollHeight !== range) throw Error('动效改变了滚动范围');
+        if ((min < 0 || max > 0) && !list.style.transform) break;
+      }
+      return {min, max, rest: !list.style.transform};
+    }"""
+    try:
+        page.emulate_media(reduced_motion='no-preference')
+        down = viewport.evaluate(sample, 240)
+        up = viewport.evaluate(sample, -240)
+        assert down['min'] < -1 and up['max'] > 1 and down['rest'] and up['rest'], (down, up)
+        page.emulate_media(reduced_motion='reduce')
+        reduced = viewport.evaluate(sample, 240)
+        assert reduced['min'] == reduced['max'] == 0 and reduced['rest'], reduced
+        assert viewport.evaluate('el => el.scrollTop') > 0
+    finally:
+        page.emulate_media(reduced_motion='no-preference')
+        page.evaluate("([key, value]) => value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value)", [key, previous])
+        page.reload()
+    results.append('已保存配置列表随滚动方向倾斜、停止后回正，减少动态效果时保留原生滚动')
+
+
 def test_write(page, outcome, results, capture):
     """Drive the normal vendor flow; file inspection, USB, and progress are fixtures."""
     next_step = page.locator('.v2-foot-actions .v2-primary, #v2-confirm-flash')
@@ -502,6 +749,10 @@ def test_write(page, outcome, results, capture):
           usbBinding:'1:10.2',flasherKind:'openrockcli',flasherArgs:'[]',serialPort:'',baudRate:115200}];
     }""")
     if outcome == 'success':
+        page.evaluate("""() => {
+            const slow = pageFixture.slowImage = {path:pageFixture.nextFile, reads:0};
+            slow.pending = new Promise(resolve => { slow.finish = resolve });
+        }""")
         page.get_by_role('button',name='选择文件',exact=True).click()
     else:
         expect(page.get_by_role('button',name='更换文件',exact=True)).to_be_visible()
@@ -566,6 +817,14 @@ def test_write(page, outcome, results, capture):
     expect(review).to_be_visible()
     expect(page.locator('dialog[open]')).to_have_count(0)
     start = page.locator('.v2w-confirm-actions .v2w-primary')
+    reviewed = page.get_by_role('checkbox', name='我已核对目标设备和烧录范围')
+    expect(reviewed).to_be_checked()
+    expect(reviewed).to_be_in_viewport(ratio=1)
+    assert reviewed.bounding_box()['y'] + reviewed.bounding_box()['height'] <= start.bounding_box()['y']
+    reviewed.uncheck()
+    expect(start).to_be_disabled()
+    expect(page.get_by_role('button', name='返回选镜像')).to_be_enabled()
+    reviewed.check()
     expect(start).to_be_enabled()
     expect(start).to_be_in_viewport(ratio=1)
     content = page.locator('.v2w-confirm-scroll')
@@ -607,14 +866,23 @@ def test_write(page, outcome, results, capture):
     start.click()
     reminder.get_by_role('button', name='确认', exact=True).click()
     expect(page.locator('.v2w-running')).to_be_visible()
+    if outcome == 'success':
+        expect(page.get_by_role('region', name='烧录准备')).to_contain_text('正在检查镜像和设备')
+        assert 'workbench_start_flash' not in page.evaluate('pageFixture.calls')
+        page.evaluate('pageFixture.slowImage.finish()')
+    page.wait_for_function("pageFixture.calls.includes('workbench_start_flash')")
     navigation.get_by_role('button', name='工作台概览', exact=True).click()
-    shortcuts = page.get_by_role('region', name='烧录平台配置').locator('.saved-platform-open')
+    shortcuts = page.get_by_role('region', name='已保存的烧录配置').locator('.saved-platform-open')
     expect(shortcuts.first).to_be_disabled()
     page.get_by_role('button', name='进入烧录向导', exact=True).click()
     expect(page.locator('.v2w-running')).to_be_visible()
     page.evaluate("""Object.assign(pageFixture.tasks[0],{phase:'writing',progressPct:37,
       details:{phase:'writing',writeState:'running',progressPct:37,outputTail:['QA_WRITE']}})""")
     expect(page.locator('.v2w-running')).to_contain_text('37%')
+    steps = page.get_by_role('navigation', name='烧录步骤').get_by_role('button')
+    expect(steps).to_have_count(4)
+    for button in steps.all():
+        expect(button).to_be_disabled()
     capture('flash-running')
     page.evaluate("""status => Object.assign(pageFixture.tasks[0],{status,phase:'finished',
         finishedAt:150,progressPct:100,details:{writeState:'success',verifyState:status,
@@ -622,7 +890,9 @@ def test_write(page, outcome, results, capture):
     if outcome=='success':
         actions = page.get_by_role('group', name='烧录完成操作')
         buttons = actions.get_by_role('button')
-        expect(buttons).to_have_count(3)
+        expect(buttons).to_have_count(4)
+        for button in steps.all():
+            expect(button).to_be_enabled()
         pane = page.locator('.v2w-done')
         before = actions.bounding_box()
         for at_end in (False, True):
@@ -644,6 +914,13 @@ def test_write(page, outcome, results, capture):
         expect(bound).to_contain_text('RK3588-EVB1 · eMMC')
         expect(bound).to_contain_text('允许烧录')
         navigation.get_by_role('button', name='单台烧录', exact=True).click()
+        actions.get_by_role('button', name='切换芯片平台').click()
+        expect(page.locator('#v2-step-1')).to_have_attribute('aria-current', 'step')
+        expect(page.locator('#v2-step-3')).to_be_disabled()
+        expect(page.locator('#v2-step-4')).to_be_disabled()
+        page.locator('.maker-grid').get_by_role('button', name='全志', exact=True).click()
+        expect(page.locator('#v2-step-1')).to_contain_text('Allwinner')
+        expect(page.locator('#v2-step-2')).not_to_contain_text('RK3588')
     else:
         expect(page.locator('.v2w-failure-actions')).to_be_visible()
         capture('flash-failure')
@@ -654,10 +931,73 @@ def test_write(page, outcome, results, capture):
                    ('完成后打开报告' if outcome=='success' else '失败后返回检测'))
 
 
+def test_last_successful_image(page, results):
+    factory = page.get_by_role('button', name='厂商 update.img', exact=True)
+    mainline = page.get_by_role('button', name='主线 eMMC 整盘', exact=True)
+    next_step = page.locator('.v2-foot-actions .v2-primary')
+    image = page.locator('.vendor-file[data-imager-drop="image"]')
+    loader = page.locator('.vendor-file[data-imager-drop="loader"]')
+
+    def open_board():
+        page.reload()
+        page.get_by_role('navigation', name='工作台导航').get_by_role('button', name='单台烧录').click()
+        page.locator('.maker-grid').get_by_role('button', name='瑞芯微').click()
+        page.locator('[data-model="RK3576"]').click()
+        page.locator('[data-medium="eMMC"]').click()
+        page.get_by_label('具体板型', exact=True).fill('QA 路线记忆')
+        next_step.click()
+
+    def pick(slot, filename):
+        page.evaluate('p => pageFixture.nextFile = p', 'C:/qa/' + filename)
+        slot.get_by_role('button').click()
+        expect(slot).to_contain_text(filename)
+
+    def finish(status, button):
+        page.evaluate("""pageFixture.usb=[{key:'1:2',flasherKind:'openrockcli',vid:0x2207,
+          pid:0x350e,bus:1,port:'2',mode:'loader',chip:'RK3576',dfuAlternates:[]}]""")
+        next_step.click()
+        page.locator('#v2-confirm-flash').click()
+        page.get_by_role('dialog').get_by_role('button', name=button, exact=True).click()
+        page.wait_for_function("pageFixture.tasks.some(t => t.taskId === 'qa-flash')")
+        page.evaluate("s => Object.assign(pageFixture.tasks[0], {status:s, phase:'finished', finishedAt:151})", status)
+        expect(page.locator('.v2w-success-actions' if status == 'success' else '.v2w-failure-actions')).to_be_visible()
+
+    open_board()
+    expect(factory).to_have_attribute('aria-pressed', 'true')
+    mainline.click()
+    pick(loader, 'qa-ram.bin')
+    pick(image, 'mainline.img')
+    finish('success', '擦除并烧录')
+    open_board()
+    expect(mainline).to_have_attribute('aria-pressed', 'true')
+    expect(image).to_contain_text('mainline.img')
+    expect(loader).to_contain_text('qa-ram.bin')
+    factory.click()
+    pick(image, 'failed-update.img')
+    finish('failed', '确认')
+    open_board()
+    expect(mainline).to_have_attribute('aria-pressed', 'true')
+    expect(image).to_contain_text('mainline.img')
+    factory.click()
+    pick(image, 'factory-update.img')
+    finish('success', '确认')
+    open_board()
+    expect(factory).to_have_attribute('aria-pressed', 'true')
+    expect(image).to_contain_text('factory-update.img')
+    pick(image, 'only-picked.img')
+    open_board()
+    expect(image).to_contain_text('factory-update.img')
+    results.append('单台烧录按上次成功任务恢复厂商包或主线镜像及 Loader，失败和仅选文件不覆盖')
+
+
 def test_emmc_families(page, results, capture):
     next_step = page.locator('.v2-foot-actions .v2-primary')
-    for vendor, expected_count in [('全志', 46), ('瑞芯微', 30)]:
-        page.locator('.target-vendors').get_by_role('button', name=vendor, exact=True).click()
+    for vendor, expected_count, default in [
+        ('全志', 47, None), ('瑞芯微', 30, '厂商 update.img'), ('恩智浦', 3, 'UUU 脚本'),
+        ('意法半导体', 2, 'DfuSe 容器'), ('嘉楠', 1, 'KDImage 分区包'),
+    ]:
+        page.locator('#v2-step-1').click()
+        page.locator('.maker-grid').get_by_role('button', name=vendor, exact=True).click()
         families = page.locator('.target-families button')
         checked = set()
         for index in range(families.count()):
@@ -666,29 +1006,37 @@ def test_emmc_families(page, results, capture):
             names = rows.evaluate_all("els => els.map(el => el.dataset.model)")
             if vendor == '瑞芯微' and index == 0:
                 assert names[0] == 'RK3576', names
-            if index == 0:
+            if index == 0 and vendor in ('全志', '瑞芯微'):
                 capture('allwinner-emmc-models' if vendor == '全志' else 'rockchip-emmc-models')
             for model in names:
                 row = page.locator(f'[data-model="{model}"]')
                 media = row.locator('.target-model-media')
                 expect(media if media.count() else page.locator('.target-series-spec .target-model-media')).to_contain_text('eMMC')
                 row.click()
-                expect(next_step).to_be_disabled()
+                expect(page.locator('#v2-step-3')).to_be_disabled()
+                for extra in {'F101': ['SPI NOR'], 'T113': ['SPI NAND'], 'K230': ['SPI NOR', 'SPI NAND']}.get(model, []):
+                    page.locator(f'[data-medium="{extra}"]').click()
+                    next_step.click()
+                    if vendor == '全志':
+                        expect(page.locator('input[value="vendor"]')).to_be_checked()
+                    else:
+                        expect(page.get_by_role('button', name=default, exact=True)).to_have_attribute('aria-pressed', 'true')
+                    page.locator('#v2-step-2').click()
                 page.locator('[data-medium="eMMC"]').click()
                 next_step.click()
                 summary = page.locator('.image-target-summary')
                 expect(summary).to_contain_text(model)
                 expect(summary).to_contain_text('eMMC')
                 if vendor == '全志':
-                    expect(page.locator('input[value="mainline_emmc"]')).to_be_checked()
-                    expect(page.locator('input[value="vendor"]')).to_be_enabled()
+                    expect(page.locator('input[value="vendor"]')).to_be_checked()
+                    expect(page.locator('input[value="mainline_emmc"]')).to_be_enabled()
                 else:
-                    expect(page.locator('.vendor-switch')).to_contain_text('主线 eMMC 整盘')
+                    expect(page.get_by_role('button', name=default, exact=True)).to_have_attribute('aria-pressed', 'true')
                 page.locator('#v2-step-2').click()
                 page.get_by_role('button', name='返回型号列表').click()
                 checked.add(model)
         assert len(checked) == expected_count, (vendor, checked)
-        results.append(f'{vendor} {len(checked)} 款型号可手选 eMMC 并进入对应镜像路线')
+        results.append(f'{vendor} {len(checked)} 款型号的 eMMC 默认路线已核对')
 
 
 def test_target_matrix(page, results):
@@ -782,7 +1130,7 @@ def test_rk_file_drops(page):
     review = page.get_by_role('region', name='确认烧录')
     expect(review).to_contain_text('slow.img')
     start = page.locator('.v2w-confirm-actions .v2w-primary')
-    expect(start).to_be_disabled()
+    expect(start).to_be_enabled()
     expect(page.get_by_role('button', name='返回选镜像')).to_be_enabled()
     page.evaluate("pageFixture.usb.push({...pageFixture.usb[0],key:'1:3',port:'3'})")
     page.get_by_role('button', name='重新检测', exact=True).click()
@@ -804,11 +1152,7 @@ def test_rk_file_drops(page):
     page.locator('#v2-step-4').click()
     expect(second.get_by_role('radio')).to_be_checked()
     expect(review).to_contain_text('1:3')
-    expect(start).to_be_disabled()
-    page.evaluate('pageFixture.slowImage.finish()')
     expect(start).to_be_enabled()
-    expect(review.locator('.v2w-fingerprint code')).to_have_text('1a' * 32)
-    expect(review).to_contain_text('1:3')
     expect(start).to_be_in_viewport(ratio=1)
     assert device.bounding_box()['y'] < review.bounding_box()['y']
     assert page.evaluate('pageFixture.slowImage.reads') == 1
@@ -825,10 +1169,35 @@ def test_rk_file_drops(page):
     expect(page.get_by_role('dialog')).to_have_count(0)
     expect(review).to_contain_text('1:2')
     expect(start).to_be_enabled()
-    # A file that becomes unreadable after review must still block the write.
-    page.evaluate('pageFixture.unreadableFile = pageFixture.slowImage.path')
     start.click()
     page.get_by_role('dialog').get_by_role('button', name='擦除并烧录').click()
+    preparation = page.get_by_role('region', name='烧录准备')
+    expect(preparation).to_contain_text('正在检查镜像和设备')
+    expect(start).to_have_count(0)
+    page.evaluate("""() => {
+        pageFixture.detached = pageFixture.usb.pop();
+        return window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {
+          event:'usb-hotplug', payload:{event:'left',port:2,busId:1,vendorId:0x2207,productId:0x350e}
+        });
+    }""")
+    expect(page.locator('.v2w-preflight-error')).to_contain_text('目标 USB 已断开')
+    page.evaluate('pageFixture.usb.push(pageFixture.detached)')
+    page.locator('.v2w-preflight-error').get_by_role('button', name='重新检测设备').click()
+    expect(start).to_be_enabled()
+    start.click()
+    page.get_by_role('dialog').get_by_role('button', name='擦除并烧录').click()
+    expect(preparation).to_contain_text('正在检查镜像和设备')
+    page.evaluate("""() => {
+        const slow = pageFixture.slowImage;
+        slow.finish();
+        slow.pending = new Promise(resolve => { slow.finish = resolve });
+    }""")
+    expect(preparation).to_contain_text('正在复核设备和文件指纹')
+    page.wait_for_function('pageFixture.slowImage.reads === 2')
+    page.evaluate("""() => {
+        pageFixture.unreadableFile = pageFixture.slowImage.path;
+        pageFixture.slowImage.finish();
+    }""")
     expect(page.locator('body')).to_contain_text('测试文件不可读取')
     assert page.evaluate('pageFixture.slowImage.reads') == 2
     assert 'workbench_start_flash' not in page.evaluate('i => pageFixture.calls.slice(i)', call_start)
@@ -1045,6 +1414,8 @@ def test_pages(page, results, capture):
         capture('system-'+model)
         sources=['最近使用','本地文件']
         if model=='F101':
+            expect(page.locator('input[value="vendor"]')).to_be_checked()
+            page.locator('input[value="mainline_spinor"]').check()
             sources.insert(0,'板型资源')
         for source in sources:
             page.locator('.v2c-tabs').get_by_role('button',name=source).click()
@@ -1111,6 +1482,8 @@ def test_pages(page, results, capture):
             page.locator('[data-model="F101"]').click()
             page.locator('[data-medium="SPI NOR"]').click()
             page.locator('.v2-foot-actions .v2-primary').click()
+            expect(page.locator('input[value="vendor"]')).to_be_checked()
+            page.locator('input[value="mainline_spinor"]').check()
             expect(page.locator('body')).to_contain_text('system.img')
             expect(page.locator('body')).to_contain_text('loader.img')
             expect(page.locator('.v2-foot-actions .v2-primary')).to_be_enabled()
@@ -1147,7 +1520,7 @@ def test_pages(page, results, capture):
             assert 'workbench_save_device' not in page.evaluate('pageFixture.calls')
             page.get_by_role('button',name='返回选镜像').click()
             results.append('F101 两个同型号 USB 设备按端口单选，重检后保留所选端口')
-            results.append('重开 F101 后自动恢复镜像与 RAM Loader，重新校验后可直接进入设备连接')
+            results.append('F101 仅选文件时持续默认厂商包；切回主线后恢复对应镜像与 RAM Loader')
             results.append('F101 主线 SPI NOR：镜像分析、清单布局、RAM FES 组件及返回焦点')
         else:
             routes=page.locator('.vendor-switch button')
@@ -1500,10 +1873,14 @@ if __name__=='__main__':
             test_first_launch(page, report['checks'])
             test_settings_help(page, report['checks'])
             test_settings_maintenance(page, report['checks'])
+            test_online_ports(page, report['checks'])
+            test_serial_binding(page, report['checks'])
+            test_port_power(page, report['checks'])
             test_chip_wall(page, report['checks'])
             test_factory_batch(page, report['checks'])
             test_mcp_service(page, report['checks'])
             test_saved_platforms(page, report['checks'])
+            test_saved_platform_scroll(page, report['checks'])
             page.reload()
             page.locator('.imager-app-tabs button').first.click()
             page.keyboard.press('Meta+k' if args.platform=='macos' else 'Control+k')
@@ -1523,6 +1900,7 @@ if __name__=='__main__':
             page.reload()
 
             test_pages(page,report['checks'],capture)
+            test_last_successful_image(page, report['checks'])
             assert not report['pageErrors'], report['pageErrors']
             shells=[row for row in report['geometry'] if row['page'] in ('target-home','device-overview')]
             assert len(shells)==2 and all(abs(shells[0][k]-shells[1][k])<=1 for k in ('headerHeight','brandHeight','railWidth')), shells

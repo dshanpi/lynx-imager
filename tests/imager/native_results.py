@@ -24,7 +24,7 @@ def confirm_screen(ui, fixtures):
 
 def start(ui):
     ui.click('.v2w-write-reminder .v2w-primary')
-    wait(lambda: ui.js("return !!document.querySelector('.v2w-running')"), 'task submitted')
+    wait(lambda: ui.js("return !!document.querySelector('.v2w-running .v2w-stages')"), 'task submitted')
 
 
 def enter(ui, selector, value):

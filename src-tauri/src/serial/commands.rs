@@ -24,7 +24,7 @@ pub struct SerialPortInfo {
 }
 
 /// Stable serial-port identity used across USB disconnect/re-enumeration.
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SerialIdentity {
     /// Last known OS node, also used to disambiguate multi-port USB adapters.
@@ -104,11 +104,15 @@ pub fn serial_list_ports(app_handle: AppHandle) -> Result<Vec<SerialPortInfo>, S
     crate::hardware_safety::ensure_idle(&app_handle, "扫描 USB 串口")?;
     let safety = app_handle.state::<crate::hardware_safety::HardwareSafetyState>();
     let _hardware_guard = safety.try_begin("串口", "USB 端口扫描", "serial")?;
-    Ok(list_ports_core())
+    enumerate_ports()
 }
 
 /// Platform-neutral port enumeration used by commands and workflows.
 pub fn list_ports_core() -> Vec<SerialPortInfo> {
+    enumerate_ports().unwrap_or_default()
+}
+
+fn enumerate_ports() -> Result<Vec<SerialPortInfo>, String> {
     match serialport::available_ports() {
         Ok(ports) => {
             log::debug!("serial_list_ports: found {} port(s)", ports.len());
@@ -168,11 +172,11 @@ pub fn list_ports_core() -> Vec<SerialPortInfo> {
                         &right.name,
                     ))
             });
-            ports
+            Ok(ports)
         }
         Err(e) => {
             log::error!("serial_list_ports failed: {}", e);
-            vec![]
+            Err(e.to_string())
         }
     }
 }

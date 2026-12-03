@@ -29,6 +29,13 @@
   gap: 8px 14px;
   border-bottom: 1px solid var(--color-divider);
 }
+.ports-power-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+  cursor: pointer;
+}
 .ports-list-head h2,
 .ports-editor-head h2 {
   margin: 0;
@@ -91,7 +98,7 @@
 .ports-columns,
 .ports-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, .72fr) minmax(0, .72fr) minmax(0, .84fr) auto;
   align-items: center;
   gap: 12px;
   padding: 10px 18px;
@@ -139,6 +146,151 @@
 .port-permissions span {
   font: 500 12px/1.5 var(--font-ui);
   color: var(--color-muted);
+}
+.port-serial button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.port-serial-form {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 0 2px;
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+}
+.port-serial-form .port-field {
+  flex: 1 1 220px;
+  width: auto;
+  grid-template-columns: auto minmax(96px, 1fr);
+}
+.port-serial-form p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.port-power-form {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--radius-container, 12px);
+  background: var(--color-subtle);
+  font: 500 13px/1.45 var(--font-ui);
+}
+.port-power-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(210px, 1fr) minmax(96px, 0.5fr);
+  align-items: end;
+  gap: 12px 16px;
+}
+.port-power-controller, .port-power-level {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.port-power-discovery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+.port-power-fields select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.port-power-channels {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.port-power-channels legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+.port-power-pins {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-element, 8px);
+  background: var(--color-surface);
+}
+.port-power-pins label {
+  position: relative;
+  min-width: 0;
+}
+.port-power-pins label + label {
+  border-inline-start: 1px solid var(--color-divider);
+}
+.port-power-pins input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.port-power-pins span {
+  display: grid;
+  place-items: center;
+  min-height: 32px;
+  font: 600 12px/1 var(--font-ui);
+}
+.port-power-pins input:enabled:not(:checked):hover + span {
+  background: var(--color-subtle);
+}
+.port-power-pins input:checked + span {
+  background: var(--color-selected);
+  color: var(--color-brand);
+  box-shadow: inset 0 -2px var(--color-brand);
+}
+.port-power-pins input:focus-visible + span {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.port-power-pins input:disabled { cursor: default; }
+.port-power-pins input:disabled + span {
+  color: var(--color-muted);
+  background: var(--color-subtle);
+  opacity: 0.65;
+}
+.port-power-footer, .port-power-actions, .port-power-grant, .port-power-manual {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.port-power-footer { justify-content: space-between; }
+.port-power-grant { min-height: 34px; cursor: pointer; }
+.port-power-actions { margin-inline-start: auto; }
+.ports-workspace .port-power-unbind {
+  color: var(--color-muted);
+  background: transparent;
+  border-color: transparent;
+}
+.ports-workspace .port-power-unbind:enabled:hover { color: var(--color-error); }
+.port-power-manual {
+  padding-block-start: 12px;
+  border-top: 1px solid var(--color-divider);
+}
+.port-power-manual > span:first-child { margin-inline-end: 4px; }
+.port-power-manual [role='status'] { color: var(--color-connected); }
+.port-power-form .station-error { margin: 0; }
+@container (max-width: 720px) {
+  .port-power-fields { grid-template-columns: minmax(0, 2fr) minmax(90px, 1fr); }
+  .port-power-controller { grid-column: 1 / -1; }
+}
+@container (max-width: 420px) {
+  .port-power-fields { grid-template-columns: minmax(0, 1fr); }
+  .port-power-actions { width: 100%; justify-content: flex-end; }
 }
 .port-state {
   display: inline-flex;
@@ -230,7 +382,8 @@
   font-size: 13px;
 }
 .port-field :is(input, select),
-.port-scan select {
+.port-scan select,
+.port-power-fields select {
   min-width: 0;
   max-width: 100%;
   min-height: 34px;

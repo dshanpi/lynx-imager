@@ -168,6 +168,16 @@ fn interface_number(_device: &Device<Context>) -> Result<u8, String> {
     Ok(4)
 }
 
+fn controller_id(device: &Device<Context>, serial: &str) -> Option<String> {
+    if let Ok(ports) = device.port_numbers() {
+        if !ports.is_empty() {
+            let location = ports.iter().map(u8::to_string).collect::<Vec<_>>().join(".");
+            return Some(format!("usb:{}-{location}:{serial}", device.bus_number()));
+        }
+    }
+    (!serial.is_empty()).then(|| format!("serial:{serial}"))
+}
+
 fn open_claimed(index: u32) -> Result<(DeviceHandle<Context>, u8), String> {
     let device = device_at(index)?;
     let interface = interface_number(&device)?;
@@ -262,6 +272,7 @@ pub fn list_devices_core(state: &Ch347State) -> Vec<serde_json::Value> {
                 "vid": descriptor.vendor_id(),
                 "pid": descriptor.product_id(),
                 "serialNumber": serial_number,
+                "controllerId": controller_id(&device, &serial_number),
                 "interfaceNumber": interface_number,
             }))
         })
@@ -928,6 +939,12 @@ pub fn gpio_set_core(
     // software, even if a legacy caller still includes bit 0.
     let (enable, dir_out, data_out) = without_gpio0(enable, dir_out, data_out);
     let (handle, interface) = open_claimed(index)?;
+    let result = write_gpio(&handle, enable, dir_out, data_out);
+    let release = handle.release_interface(interface).map_err(|error| usb_error("release", error));
+    result.and(release)
+}
+
+fn write_gpio(handle: &DeviceHandle<Context>, enable: u8, dir_out: u8, data_out: u8) -> Result<(), String> {
     let packet = gpio_packet(enable, dir_out, data_out);
     let written = handle
         .write_bulk(ENDPOINT_OUT, &packet, USB_TIMEOUT)
@@ -939,7 +956,25 @@ pub fn gpio_set_core(
     let read = handle
         .read_bulk(ENDPOINT_IN, &mut reply, USB_TIMEOUT)
         .map_err(|error| usb_error("GPIO read", error))?;
-    let result = validate_gpio_reply(&reply[..read], enable, dir_out, data_out);
+    validate_gpio_reply(&reply[..read], enable, dir_out, data_out)
+}
+
+pub(crate) fn write_bound_relay(
+    state: &Ch347State, index: u32, controller: &str, mask: u8, high: bool,
+) -> Result<(), String> {
+    let _guard = state.io_lock.lock().map_err(|_| "CH347_IO_LOCK")?;
+    let device = device_at(index)?;
+    let interface = interface_number(&device)?;
+    let descriptor = device.device_descriptor().map_err(|e| usb_error("descriptor", e))?;
+    let handle = device.open().map_err(|e| usb_error("open", e))?;
+    let serial = handle.read_serial_number_string_ascii(&descriptor).unwrap_or_default();
+    if controller_id(&device, &serial).as_deref() != Some(controller) {
+        return Err("电源控制器已变化，请重新检测".into());
+    }
+    let _ = handle.set_auto_detach_kernel_driver(true);
+    handle.claim_interface(interface).map_err(|e| usb_error("claim interface", e))?;
+    let (enable, dir, data) = super::relay_output(mask, high);
+    let result = write_gpio(&handle, enable, dir, data);
     let release = handle
         .release_interface(interface)
         .map_err(|error| usb_error("release", error));

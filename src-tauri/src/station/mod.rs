@@ -2,6 +2,9 @@ pub(crate) mod batch;
 pub(crate) mod execute;
 pub(crate) mod maintenance;
 pub(crate) mod mcp;
+pub(crate) mod online;
+pub(crate) mod power;
+pub(crate) mod serial_binding;
 pub(crate) mod single;
 mod topology;
 
@@ -36,6 +39,10 @@ pub struct Recipe {
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Port {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    power: Option<power::PowerBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    serial: Option<crate::serial::commands::SerialIdentity>,
     #[serde(default)]
     physical: String,
     // For each admitted recipe store the native physical selector picked by the operator.
@@ -64,6 +71,8 @@ impl Port {
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Config {
     #[serde(default)]
+    power_control_enabled: bool,
+    #[serde(default)]
     single_ports_migrated: bool,
     recipes: BTreeMap<String, Recipe>,
     ports: BTreeMap<String, Port>,
@@ -87,7 +96,7 @@ struct SavedFlasher {
     path: String,
     args: String,
 }
-pub struct Station(Mutex<Inner>, tokio::sync::Mutex<()>);
+pub struct Station(Mutex<Inner>, tokio::sync::Mutex<()>, Mutex<()>);
 struct Inner {
     db: Connection,
     config: Config,
@@ -100,6 +109,9 @@ struct Inner {
 }
 impl Station {
     pub fn open(path: &Path) -> Result<Self, String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(err)?;
+        }
         let db = Connection::open(path).map_err(err)?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, data TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,batch TEXT,port TEXT NOT NULL,product TEXT NOT NULL,actor TEXT NOT NULL,
@@ -133,6 +145,7 @@ impl Station {
                 last_rejection: None,
             }),
             tokio::sync::Mutex::new(()),
+            Mutex::new(()),
         ))
     }
 }
@@ -270,6 +283,7 @@ pub fn station_state(app: AppHandle) -> Result<Value, String> {
         json!({"recipes":s.config.recipes,"ports":s.config.ports,"reservedPorts":reserved_ports,"lastProduct":s.config.last_product,"batchCapacity":batch::capacity(&s.config),"busy":s.busy,"batch":s.batch,
             "endpoint":s.server.as_ref().map(mcp::Server::endpoint),
             "token":s.server.as_ref().map(|server| &server.token),
+            "powerControlEnabled":s.config.power_control_enabled,
             "mcpStartupPort":s.config.mcp_startup_port,
             "mcpStartupError":s.mcp_startup_error,
             "historyCleanupDays":s.config.history_cleanup.map(|schedule| schedule.days),
@@ -657,6 +671,15 @@ fn read_jobs(db: &Connection, filter: Filter) -> rusqlite::Result<Vec<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_launch_creates_the_station_database_in_a_new_profile() {
+        let profile = tempfile::tempdir().unwrap();
+        let database = profile.path().join("com.dshanpi.lynximager/imager-station.sqlite");
+        assert!(!database.parent().unwrap().exists());
+        Station::open(&database).unwrap();
+        assert!(database.is_file());
+    }
 
     #[test]
     fn history_search_combines_source_status_and_exact_filters_before_paging() {

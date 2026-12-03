@@ -177,6 +177,7 @@ test('actual React pages render confirm, execution, independent result stages an
           onStart: noop,
           onBack: noop,
           onRetry: noop,
+          onSwitchPlatform: noop,
         })
       );
     const task = {

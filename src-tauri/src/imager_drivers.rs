@@ -62,6 +62,12 @@ fn ids(vendor: &str) -> Result<&'static [&'static str], String> {
     })
 }
 
+pub(crate) fn download_vendor(usb_id: &str) -> Option<&'static str> {
+    ["allwinner", "rockchip", "nxp", "st", "kendryte"]
+        .into_iter()
+        .find(|vendor| ids(vendor).is_ok_and(|known| known.contains(&usb_id)))
+}
+
 #[tauri::command]
 pub fn imager_driver_info(vendor: String) -> Result<DriverInfo, String> {
     Ok(DriverInfo {

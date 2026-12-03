@@ -124,9 +124,14 @@ export function SavedPlatformRow({
             if (!suppressClick.current || event.detail === 0) onOpen();
           }}
         >
-          <LynxIcon name={platform.reader ? 'archive' : 'board'} size={16} />
-          <strong>{name}</strong>
-          <small>{detail}</small>
+          <span className="saved-platform-icon" aria-hidden="true" />
+          <span className="saved-platform-label">
+            <strong>{name}</strong>
+            <small>{detail}</small>
+          </span>
+          <span className="saved-platform-next">
+            选镜像 <LynxIcon name="chevron-right" size={16} />
+          </span>
         </button>
       </motion.div>
     </motion.li>

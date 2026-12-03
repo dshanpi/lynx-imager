@@ -8,6 +8,26 @@ pub mod device_notifier;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+/// WCH GPIO enable, output direction and level for just the selected relay(s).
+pub(super) fn relay_output(mask: u8, high: bool) -> (u8, u8, u8) {
+    (mask, mask, if high { mask } else { 0 })
+}
+
+#[cfg(test)]
+mod relay_tests {
+    #[test]
+    fn commands_for_one_relay_preserve_the_other_three() {
+        let mut levels = 0xa0;
+        for (mask, high, expected) in [(0x10, true, 0xb0), (0x20, false, 0x90), (0x50, true, 0xd0)]
+        {
+            let (enable, direction, data) = super::relay_output(mask, high);
+            assert_eq!((enable, direction), (mask, mask));
+            levels = (levels & !enable) | (data & enable);
+            assert_eq!(levels, expected);
+        }
+    }
+}
+
 /// 设备打开状态：index → 引用计数。
 ///
 /// 用引用计数而非单纯的"是否打开"列表，是为了支持前端工具与 Python 脚本（经 HTTP 服务）
@@ -16,45 +36,23 @@ use std::sync::Mutex;
 ///   1. 设备已被前端打开，脚本再 open → 对已打开设备重复调 DLL open → 破坏 DLL 内部状态
 ///   2. 脚本结束 close → 把前端还在用的设备关掉 → 后续扫描操作命中"半死"状态 → DLL 崩溃闪退
 pub struct Ch347State {
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg(not(windows))]
     pub open_count: Mutex<HashMap<u32, u32>>,
-    /// Serialize native/DLL access. The adapter exposes one shared command pipe,
-    /// so overlapping scans and GPIO transactions can corrupt replies.
+    #[cfg(windows)]
+    open_devices: Mutex<HashMap<u32, commands::OpenDevice>>,
+    /// Serialize multi-step hardware transactions on the shared command pipe.
     #[allow(dead_code)]
     pub io_lock: Mutex<()>,
-    pub dll_available: bool,
 }
 
 impl Ch347State {
     pub fn new() -> Self {
-        #[cfg(windows)]
-        // Try 64-bit DLL first, then 32-bit
-        let dll_available = unsafe {
-            windows::Win32::System::LibraryLoader::LoadLibraryW(windows::core::w!(
-                "CH347DLLA64.dll"
-            ))
-            .is_ok()
-                || windows::Win32::System::LibraryLoader::LoadLibraryW(windows::core::w!(
-                    "CH347DLL.dll"
-                ))
-                .is_ok()
-        };
-        #[cfg(not(windows))]
-        let dll_available = true;
-        if dll_available {
-            log::info!("CH347 hardware backend available");
-        } else {
-            log::info!("CH347 DLL not found — I2C/SPI hardware unavailable");
-        }
         Self {
+            #[cfg(not(windows))]
             open_count: Mutex::new(HashMap::new()),
+            #[cfg(windows)]
+            open_devices: Mutex::new(HashMap::new()),
             io_lock: Mutex::new(()),
-            dll_available,
         }
-    }
-
-    #[allow(dead_code)]
-    pub fn is_available(&self) -> bool {
-        self.dll_available
     }
 }

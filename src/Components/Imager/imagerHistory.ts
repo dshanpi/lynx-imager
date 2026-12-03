@@ -81,6 +81,55 @@ export function writeRecentImages(items: RecentImage[]) {
   }
 }
 
+const lastFlashPrefix = 'lynx-imager.last-flash.v1.';
+type FlashScope = [model: string, medium: string, boardName: string];
+export type LastFlash = { route: string; path: string; loaderPath: string };
+
+export function writeLastFlash(scope: FlashScope, flash: LastFlash) {
+  try {
+    localStorage.setItem(lastFlashPrefix + JSON.stringify(scope), JSON.stringify(flash));
+  } catch {
+    /* A storage error must not change the outcome of a completed flash. */
+  }
+}
+
+export function readLastFlash(scope: FlashScope, routes: readonly string[]): LastFlash | null {
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(lastFlashPrefix + JSON.stringify(scope)) ?? 'null'
+    );
+    if (
+      saved &&
+      routes.includes(saved.route) &&
+      typeof saved.path === 'string' &&
+      saved.path &&
+      typeof saved.loaderPath === 'string'
+    )
+      return saved;
+  } catch {
+    /* Ignore an unreadable preference. */
+  }
+  // Older versions kept successful targets and their route-specific file paths separately.
+  const [, medium, boardName] = scope;
+  const last = readSingleTargets().find(
+    (t) => t.model === boardName && t.medium === medium && t.image
+  );
+  if (!last?.image) return null;
+  if (last.kind === 'card' && routes.includes('card'))
+    return { route: 'card', path: last.image, loaderPath: '' };
+  const matches = readRecentImages().filter(
+    (f) => f.path === last.image && f.boardName === boardName
+  );
+  let restored: LastFlash | null = null;
+  for (const route of routes) {
+    const file = matches.find((f) => f.scope === JSON.stringify([...scope, route]));
+    if (!file) continue;
+    if (restored) return null;
+    restored = { route, path: file.path, loaderPath: file.loaderPath ?? '' };
+  }
+  return restored;
+}
+
 export type FlashPlatform = TargetChoice & { boardVariant: string };
 export type SavedPlatforms = { capacity: number; items: FlashPlatform[] };
 const legacyPlatformKey = 'lynx-imager.recent-platforms.v1';
@@ -108,7 +157,11 @@ export function clearImagerHistory(includePlatforms: boolean) {
   localStorage.removeItem(singleTargetsKey);
   localStorage.removeItem(recentKey);
   for (const key of Object.keys(localStorage)) {
-    if (key.startsWith('lynx.imager.bootEvidence.') || key.startsWith('imager.sd-image.')) {
+    if (
+      key.startsWith('lynx.imager.bootEvidence.') ||
+      key.startsWith('imager.sd-image.') ||
+      key.startsWith(lastFlashPrefix)
+    ) {
       localStorage.removeItem(key);
     }
   }

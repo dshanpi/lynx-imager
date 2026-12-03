@@ -1,8 +1,8 @@
 use std::mem;
 use std::sync::Arc;
 use tauri::{command, AppHandle, Manager, State};
-use windows::core::{s, w, PCSTR};
-use windows::Win32::Foundation::HANDLE;
+use windows::core::{s, w, Owned, PCSTR};
+use windows::Win32::Foundation::{HANDLE, HMODULE};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
 use crate::ch347::Ch347State;
@@ -85,7 +85,9 @@ fn ptr_to_str(bytes: &[u8]) -> String {
     .to_string()
 }
 
+/// Function pointers are valid for the lifetime of this owned LoadLibrary reference.
 struct Ch347Ffi {
+    _module: Owned<HMODULE>,
     open: FnOpen,
     close: FnClose,
     stream_i2c: FnStreamI2C,
@@ -109,13 +111,43 @@ struct Ch347Ffi {
     get_chip_type: FnGetChipType,
 }
 
+// A Windows module reference is process-wide and can be released on any thread.
+// Device sessions and their function tables are accessed under open_devices.
+unsafe impl Send for Ch347Ffi {}
+
+pub(super) struct OpenDevice {
+    driver: Ch347Ffi,
+    index: u32,
+    users: u32,
+}
+
+impl Drop for OpenDevice {
+    fn drop(&mut self) {
+        if self.users > 0 {
+            unsafe { (self.driver.close)(self.index) };
+        }
+    }
+}
+
+impl Ch347State {
+    fn with_driver<T>(
+        &self,
+        index: u32,
+        operation: impl FnOnce(&Ch347Ffi) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let devices = self.open_devices.lock().map_err(|e| e.to_string())?;
+        let device = devices.get(&index).ok_or("CH347 device is not open")?;
+        operation(&device.driver)
+    }
+}
+
 impl Ch347Ffi {
     unsafe fn load() -> Option<Self> {
         // Try 64-bit DLL first, then 32-bit
         let lib = LoadLibraryW(w!("CH347DLLA64.dll"))
             .or_else(|_| LoadLibraryW(w!("CH347DLL.dll")))
             .ok()?;
-        log::info!("CH347 DLL loaded, resolving functions...");
+        let module = Owned::new(lib);
         let get = |name: PCSTR| -> Option<unsafe extern "system" fn() -> isize> {
             unsafe { GetProcAddress(lib, name) }
         };
@@ -141,6 +173,7 @@ impl Ch347Ffi {
             set_timeout: mem::transmute(get(s!("CH347SetTimeout"))?),
             get_device_infor: mem::transmute(get(s!("CH347GetDeviceInfor"))?),
             get_chip_type: mem::transmute(get(s!("CH347GetChipType"))?),
+            _module: module,
         })
     }
 }
@@ -208,12 +241,36 @@ unsafe fn build_device_entry(ffi: &Ch347Ffi, i: u32) -> serde_json::Value {
         "vid": 0x1a86,
         "pid": pid,
         "serialNumber": serial_number,
+        "controllerId": ptr_to_str(&info.device_path).to_ascii_lowercase(),
         "interfaceNumber": info.ch347_if_num,
     })
 }
 
 fn is_ch347f_entry(entry: &serde_json::Value) -> bool {
     entry["chipType"].as_u64() == Some(2)
+}
+
+/// Verify the opened controller again before driving the single requested relay.
+pub(crate) fn write_bound_relay(
+    state: &Ch347State,
+    index: u32,
+    controller: &str,
+    mask: u8,
+    high: bool,
+) -> Result<(), String> {
+    open_core(state, index)?;
+    let result = state.with_driver(index, |ffi| unsafe {
+        let entry = build_device_entry(ffi, index);
+        if !is_ch347f_entry(&entry) || entry["controllerId"].as_str() != Some(controller) {
+            return Err("电源控制器已变化，请重新检测".into());
+        }
+        let (enable, dir, data) = super::relay_output(mask, high);
+        if !to_bool((ffi.gpio_set)(index, enable, dir, data)) {
+            return Err("GPIO set failed".into());
+        }
+        Ok(())
+    });
+    result.and(close_core(state, index))
 }
 
 /// List available CH347 devices (scans indices 0-15, matches reference code EnumDevice)
@@ -237,30 +294,23 @@ pub fn ch347_list_devices(
 
 /// 与传输无关的核心实现（Tauri 命令与 HTTP 服务共用）。
 pub fn list_devices_core(state: &Ch347State) -> Vec<serde_json::Value> {
-    if !state.is_available() {
-        log::info!("ch347_list_devices: DLL not available");
-        return vec![];
-    }
-    // 取出当前已打开的设备索引集合 —— 这些索引扫描时跳过 open/close
-    let active_set: std::collections::HashSet<u32> = state
-        .open_count
-        .lock()
-        .map(|m| m.keys().copied().collect())
-        .unwrap_or_default();
-
+    // Keep open/close serialized with probing so another client cannot lose its handle.
+    let Ok(active) = state.open_devices.lock() else {
+        return Vec::new();
+    };
     let mut devices = Vec::new();
     unsafe {
         if let Some(ffi) = Ch347Ffi::load() {
             log::info!(
                 "ch347_list_devices: scanning indices 0-15 (skipping {} active)...",
-                active_set.len()
+                active.len()
             );
             for i in 0..16u32 {
                 // 已打开的设备：不 open/close（会破坏会话），改用 CH347SPI_GetCfg 做心跳探测。
                 // GetCfg 不 open/close 设备，只读已打开设备的 SPI 配置寄存器：
                 //   设备还在 → 返回 true，加入结果
                 //   设备被拔 → USB 通信失败返回 false，不加入结果（前端轮询会发现消失 → 自动断开）
-                if active_set.contains(&i) {
+                if active.contains_key(&i) {
                     let mut cfg = SpiCfg {
                         mode: 0,
                         clock: 0,
@@ -352,53 +402,30 @@ pub fn ch347_open(
 /// 这样前端工具与 Python 脚本可共享同一设备，不会因重复 open 破坏 DLL 状态。
 pub fn open_core(state: &Ch347State, index: u32) -> Result<(), String> {
     crate::flash_owner::check_ch347()?;
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
-    // 先判断是否已打开：若已打开（计数>0）只增计数，不重复调 DLL open（否则破坏 DLL 状态）
-    let already_open = {
-        let mut counts = state
-            .open_count
-            .lock()
-            .map_err(|e| format!("Lock error: {e}"))?;
-        let c = counts.entry(index).or_insert(0);
-        *c += 1;
-        *c > 1 // 之前就有打开者
-    };
-    if already_open {
-        log::info!("CH347 device {} already open (refcount incremented)", index);
+    let mut devices = state.open_devices.lock().map_err(|e| e.to_string())?;
+    if let Some(device) = devices.get_mut(&index) {
+        device.users = device
+            .users
+            .checked_add(1)
+            .ok_or("Too many CH347 sessions")?;
         return Ok(());
     }
+    let driver = unsafe { Ch347Ffi::load() }.ok_or("CH347DLL load failed")?;
     unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let handle = (ffi.open)(index);
-            if handle.is_invalid() {
-                // open 失败：回滚计数
-                if let Ok(mut counts) = state.open_count.lock() {
-                    if let Some(c) = counts.get_mut(&index) {
-                        *c = c.saturating_sub(1);
-                        if *c == 0 {
-                            counts.remove(&index);
-                        }
-                    }
-                }
-                return Err(format!("Failed to open device {}", index));
-            }
-            (ffi.set_timeout)(index, 500, 500);
-            log::info!("CH347 device {} opened", index);
-            return Ok(());
+        if (driver.open)(index).is_invalid() {
+            return Err(format!("Failed to open device {index}"));
         }
+        (driver.set_timeout)(index, 500, 500);
     }
-    // DLL 加载失败：回滚计数
-    if let Ok(mut counts) = state.open_count.lock() {
-        if let Some(c) = counts.get_mut(&index) {
-            *c = c.saturating_sub(1);
-            if *c == 0 {
-                counts.remove(&index);
-            }
-        }
-    }
-    Err("CH347DLL load failed".into())
+    devices.insert(
+        index,
+        OpenDevice {
+            driver,
+            index,
+            users: 1,
+        },
+    );
+    Ok(())
 }
 
 /// Close a CH347 device
@@ -417,36 +444,17 @@ pub fn ch347_close(
 /// 引用计数：仅当计数减到 0（最后一个使用者关闭）才真正调 DLL close，
 /// 避免脚本 close 把前端还在用的设备关掉导致后续操作崩溃。
 pub fn close_core(state: &Ch347State, index: u32) -> Result<(), String> {
-    let should_close = {
-        let mut counts = state
-            .open_count
-            .lock()
-            .map_err(|e| format!("Lock error: {e}"))?;
-        match counts.get_mut(&index) {
-            Some(c) => {
-                *c = c.saturating_sub(1);
-                if *c == 0 {
-                    counts.remove(&index);
-                    true
-                } else {
-                    false
-                }
-            }
-            None => false, // 本来就没记录为打开，安全地 no-op
-        }
-    };
-    if should_close {
-        unsafe {
-            if let Some(ffi) = Ch347Ffi::load() {
-                (ffi.close)(index);
+    let mut devices = state.open_devices.lock().map_err(|e| e.to_string())?;
+    if let std::collections::hash_map::Entry::Occupied(mut entry) = devices.entry(index) {
+        let device = entry.get_mut();
+        device.users -= 1;
+        if device.users == 0 {
+            let ok = unsafe { (device.driver.close)(index) };
+            entry.remove(); // releases the module only after the SDK closed its handle
+            if !to_bool(ok) {
+                return Err(format!("Failed to close CH347 device {index}"));
             }
         }
-        log::info!("CH347 device {} closed", index);
-    } else {
-        log::info!(
-            "CH347 device {} close deferred (other users still holding it)",
-            index
-        );
     }
     Ok(())
 }
@@ -486,48 +494,41 @@ pub fn i2c_transfer_core(
     scl_stretch: Option<bool>,
     delay_ms: Option<u32>,
 ) -> Result<Vec<u8>, String> {
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            if let Some(enable) = scl_stretch {
-                (ffi.i2c_set_stretch)(index, enable as i32);
-            }
-            if let Some(delay) = delay_ms {
-                (ffi.i2c_set_delay_ms)(index, delay);
-            }
-            let mode = match speed_khz.unwrap_or(100) {
-                0..=20 => 0,
-                21..=50 => 4,
-                51..=100 => 1,
-                101..=200 => 5,
-                201..=400 => 2,
-                401..=750 => 3,
-                _ => 6,
-            };
-            (ffi.i2c_set)(index, mode);
-            let mut read_buf = vec![0u8; read_len as usize];
-            let ok = (ffi.stream_i2c)(
-                index,
-                write_data.len() as u32,
-                write_data.as_ptr(),
-                read_len,
-                if read_len > 0 {
-                    read_buf.as_mut_ptr()
-                } else {
-                    std::ptr::null_mut()
-                },
-            );
-            if to_bool(ok) {
-                Ok(read_buf)
-            } else {
-                Err("I2C transfer failed".into())
-            }
-        } else {
-            Err("CH347DLL load failed".into())
+    state.with_driver(index, |ffi| unsafe {
+        if let Some(enable) = scl_stretch {
+            (ffi.i2c_set_stretch)(index, enable as i32);
         }
-    }
+        if let Some(delay) = delay_ms {
+            (ffi.i2c_set_delay_ms)(index, delay);
+        }
+        let mode = match speed_khz.unwrap_or(100) {
+            0..=20 => 0,
+            21..=50 => 4,
+            51..=100 => 1,
+            101..=200 => 5,
+            201..=400 => 2,
+            401..=750 => 3,
+            _ => 6,
+        };
+        (ffi.i2c_set)(index, mode);
+        let mut read_buf = vec![0u8; read_len as usize];
+        let ok = (ffi.stream_i2c)(
+            index,
+            write_data.len() as u32,
+            write_data.as_ptr(),
+            read_len,
+            if read_len > 0 {
+                read_buf.as_mut_ptr()
+            } else {
+                std::ptr::null_mut()
+            },
+        );
+        if to_bool(ok) {
+            Ok(read_buf)
+        } else {
+            Err("I2C transfer failed".into())
+        }
+    })
 }
 
 /// I2C address scan
@@ -552,62 +553,57 @@ pub fn i2c_scan_core(
     scl_stretch: Option<bool>,
     delay_ms: Option<u32>,
 ) -> Result<Vec<u32>, String> {
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
     let mut found = Vec::new();
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            if let Some(enable) = scl_stretch {
-                (ffi.i2c_set_stretch)(index, enable as i32);
-            }
-            if let Some(delay) = delay_ms {
-                (ffi.i2c_set_delay_ms)(index, delay);
-            }
-            let mode = match speed_khz.unwrap_or(100) {
-                0..=20 => 0,
-                21..=50 => 4,
-                51..=100 => 1,
-                101..=200 => 5,
-                201..=400 => 2,
-                401..=750 => 3,
-                _ => 6,
-            };
-            (ffi.i2c_set)(index, mode);
-            for addr in 1u8..128u8 {
-                let write_addr = addr << 1;
-                // 扫描稳定性改进：每个地址最多重试 2 次 + 地址之间留总线恢复时间。
-                // 原因：CH347 对单字节写事务的 ACK 检测在高速率/总线电容较大时余量不足，
-                // 加之 EEPROM 处于内部写周期(tWR)时会 NACK，导致"上电能扫到、反复扫有时扫不到"。
-                // 重试 + 延时能显著降低漏检概率。
-                let mut acked = false;
-                for _attempt in 0..2 {
-                    let mut ack_count: u32 = 0;
-                    (ffi.stream_i2c_ret_ack)(
-                        index,
-                        1,
-                        &write_addr,
-                        0,
-                        std::ptr::null_mut(),
-                        &mut ack_count,
-                    );
-                    // Device exists only if the address byte was ACKed (ack_count >= 1)
-                    if ack_count >= 1 {
-                        acked = true;
-                        break;
-                    }
-                    // 重试前给总线一点恢复时间（约 1ms）
-                    std::thread::sleep(std::time::Duration::from_millis(1));
+    state.with_driver(index, |ffi| unsafe {
+        if let Some(enable) = scl_stretch {
+            (ffi.i2c_set_stretch)(index, enable as i32);
+        }
+        if let Some(delay) = delay_ms {
+            (ffi.i2c_set_delay_ms)(index, delay);
+        }
+        let mode = match speed_khz.unwrap_or(100) {
+            0..=20 => 0,
+            21..=50 => 4,
+            51..=100 => 1,
+            101..=200 => 5,
+            201..=400 => 2,
+            401..=750 => 3,
+            _ => 6,
+        };
+        (ffi.i2c_set)(index, mode);
+        for addr in 1u8..128u8 {
+            let write_addr = addr << 1;
+            // 扫描稳定性改进：每个地址最多重试 2 次 + 地址之间留总线恢复时间。
+            // 原因：CH347 对单字节写事务的 ACK 检测在高速率/总线电容较大时余量不足，
+            // 加之 EEPROM 处于内部写周期(tWR)时会 NACK，导致"上电能扫到、反复扫有时扫不到"。
+            // 重试 + 延时能显著降低漏检概率。
+            let mut acked = false;
+            for _attempt in 0..2 {
+                let mut ack_count: u32 = 0;
+                (ffi.stream_i2c_ret_ack)(
+                    index,
+                    1,
+                    &write_addr,
+                    0,
+                    std::ptr::null_mut(),
+                    &mut ack_count,
+                );
+                // Device exists only if the address byte was ACKed (ack_count >= 1)
+                if ack_count >= 1 {
+                    acked = true;
+                    break;
                 }
-                if acked {
-                    found.push(addr as u32);
-                }
-                // 地址之间的总线恢复间隔（约 1ms），降低连续 START/STOP 的时序压力
+                // 重试前给总线一点恢复时间（约 1ms）
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
+            if acked {
+                found.push(addr as u32);
+            }
+            // 地址之间的总线恢复间隔（约 1ms），降低连续 START/STOP 的时序压力
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
-    }
-    Ok(found)
+        Ok(found)
+    })
 }
 
 /// Map user-friendly MHz to CH347 clock index
@@ -677,38 +673,31 @@ pub fn spi_init_core(
     active_delay: Option<u16>,
     delay_deactive: Option<u32>,
 ) -> Result<(), String> {
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let cfg = SpiCfg {
-                mode: mode.unwrap_or(0).min(3),
-                clock: mhz_to_clock(speed_mhz.unwrap_or(4)),
-                byte_order: byte_order.unwrap_or(1),
-                write_read_interval: write_read_interval.unwrap_or(0),
-                out_default_data: out_default_data.unwrap_or(0xff),
-                chip_select: 0x80 | (cs.unwrap_or(0) & 0x03),
-                cs1_polarity: cs1_polarity.unwrap_or(0),
-                cs2_polarity: cs2_polarity.unwrap_or(0),
-                is_auto_deactive_cs: is_auto_deactive_cs.unwrap_or(1),
-                active_delay: active_delay.unwrap_or(0),
-                delay_deactive: delay_deactive.unwrap_or(0),
-            };
-            // Apply data bits before init (convert from byte-width to DLL format: 0=8bit, 1=16bit)
-            if let Some(bits) = data_bits {
-                (ffi.spi_set_data_bits)(index, if bits == 16 { 1 } else { 0 });
-            }
-            let ok = (ffi.spi_init)(index, &cfg);
-            if to_bool(ok) {
-                Ok(())
-            } else {
-                Err("SPI init failed".into())
-            }
-        } else {
-            Err("CH347DLL load failed".into())
+    state.with_driver(index, |ffi| unsafe {
+        let cfg = SpiCfg {
+            mode: mode.unwrap_or(0).min(3),
+            clock: mhz_to_clock(speed_mhz.unwrap_or(4)),
+            byte_order: byte_order.unwrap_or(1),
+            write_read_interval: write_read_interval.unwrap_or(0),
+            out_default_data: out_default_data.unwrap_or(0xff),
+            chip_select: 0x80 | (cs.unwrap_or(0) & 0x03),
+            cs1_polarity: cs1_polarity.unwrap_or(0),
+            cs2_polarity: cs2_polarity.unwrap_or(0),
+            is_auto_deactive_cs: is_auto_deactive_cs.unwrap_or(1),
+            active_delay: active_delay.unwrap_or(0),
+            delay_deactive: delay_deactive.unwrap_or(0),
+        };
+        // Apply data bits before init (convert from byte-width to DLL format: 0=8bit, 1=16bit)
+        if let Some(bits) = data_bits {
+            (ffi.spi_set_data_bits)(index, if bits == 16 { 1 } else { 0 });
         }
-    }
+        let ok = (ffi.spi_init)(index, &cfg);
+        if to_bool(ok) {
+            Ok(())
+        } else {
+            Err("SPI init failed".into())
+        }
+    })
 }
 
 /// Get current SPI configuration
@@ -719,56 +708,49 @@ pub fn ch347_spi_get_config(
     index: u32,
 ) -> Result<serde_json::Value, String> {
     crate::hardware_safety::ensure_idle(&app, "CH347 SPI 读取配置")?;
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let mut cfg = SpiCfg {
-                mode: 0,
-                clock: 0,
-                byte_order: 0,
-                write_read_interval: 0,
-                out_default_data: 0,
-                chip_select: 0,
-                cs1_polarity: 0,
-                cs2_polarity: 0,
-                is_auto_deactive_cs: 1,
-                active_delay: 0,
-                delay_deactive: 0,
-            };
-            let ok = (ffi.spi_get_cfg)(index, &mut cfg);
-            if to_bool(ok) {
-                // packed 结构字段不能直接引用，先拷贝到局部变量（按值读取安全）
-                let (mode, clock, byte_order, write_read_interval) =
-                    (cfg.mode, cfg.clock, cfg.byte_order, cfg.write_read_interval);
-                let (out_default_data, chip_select) = (cfg.out_default_data, cfg.chip_select);
-                let (cs1_polarity, cs2_polarity) = (cfg.cs1_polarity, cfg.cs2_polarity);
-                let (is_auto_deactive_cs, active_delay, delay_deactive) = (
-                    cfg.is_auto_deactive_cs,
-                    cfg.active_delay,
-                    cfg.delay_deactive,
-                );
-                Ok(serde_json::json!({
-                    "mode": mode,
-                    "clock": clock,
-                    "byteOrder": byte_order,
-                    "writeReadInterval": write_read_interval,
-                    "outDefaultData": out_default_data,
-                    "chipSelect": chip_select,
-                    "cs1Polarity": cs1_polarity,
-                    "cs2Polarity": cs2_polarity,
-                    "isAutoDeactiveCS": is_auto_deactive_cs,
-                    "activeDelay": active_delay,
-                    "delayDeactive": delay_deactive,
-                }))
-            } else {
-                Err("SPI get config failed".into())
-            }
+    state.with_driver(index, |ffi| unsafe {
+        let mut cfg = SpiCfg {
+            mode: 0,
+            clock: 0,
+            byte_order: 0,
+            write_read_interval: 0,
+            out_default_data: 0,
+            chip_select: 0,
+            cs1_polarity: 0,
+            cs2_polarity: 0,
+            is_auto_deactive_cs: 1,
+            active_delay: 0,
+            delay_deactive: 0,
+        };
+        let ok = (ffi.spi_get_cfg)(index, &mut cfg);
+        if to_bool(ok) {
+            // packed 结构字段不能直接引用，先拷贝到局部变量（按值读取安全）
+            let (mode, clock, byte_order, write_read_interval) =
+                (cfg.mode, cfg.clock, cfg.byte_order, cfg.write_read_interval);
+            let (out_default_data, chip_select) = (cfg.out_default_data, cfg.chip_select);
+            let (cs1_polarity, cs2_polarity) = (cfg.cs1_polarity, cfg.cs2_polarity);
+            let (is_auto_deactive_cs, active_delay, delay_deactive) = (
+                cfg.is_auto_deactive_cs,
+                cfg.active_delay,
+                cfg.delay_deactive,
+            );
+            Ok(serde_json::json!({
+                "mode": mode,
+                "clock": clock,
+                "byteOrder": byte_order,
+                "writeReadInterval": write_read_interval,
+                "outDefaultData": out_default_data,
+                "chipSelect": chip_select,
+                "cs1Polarity": cs1_polarity,
+                "cs2Polarity": cs2_polarity,
+                "isAutoDeactiveCS": is_auto_deactive_cs,
+                "activeDelay": active_delay,
+                "delayDeactive": delay_deactive,
+            }))
         } else {
-            Err("CH347DLL load failed".into())
+            Err("SPI get config failed".into())
         }
-    }
+    })
 }
 
 /// Set SPI clock frequency (call before spi_init)
@@ -780,21 +762,14 @@ pub fn ch347_spi_set_frequency(
     frequency_hz: u32,
 ) -> Result<(), String> {
     crate::hardware_safety::ensure_idle(&app, "CH347 SPI 设置频率")?;
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let ok = (ffi.spi_set_frequency)(index, frequency_hz);
-            if to_bool(ok) {
-                Ok(())
-            } else {
-                Err("SPI set frequency failed".into())
-            }
+    state.with_driver(index, |ffi| unsafe {
+        let ok = (ffi.spi_set_frequency)(index, frequency_hz);
+        if to_bool(ok) {
+            Ok(())
         } else {
-            Err("CH347DLL load failed".into())
+            Err("SPI set frequency failed".into())
         }
-    }
+    })
 }
 
 /// Set SPI data bits (8-bit or 16-bit)
@@ -806,21 +781,14 @@ pub fn ch347_spi_set_data_bits(
     data_bits: u8,
 ) -> Result<(), String> {
     crate::hardware_safety::ensure_idle(&app, "CH347 SPI 设置数据位")?;
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let ok = (ffi.spi_set_data_bits)(index, if data_bits == 16 { 1 } else { 0 });
-            if to_bool(ok) {
-                Ok(())
-            } else {
-                Err("SPI set data bits failed".into())
-            }
+    state.with_driver(index, |ffi| unsafe {
+        let ok = (ffi.spi_set_data_bits)(index, if data_bits == 16 { 1 } else { 0 });
+        if to_bool(ok) {
+            Ok(())
         } else {
-            Err("CH347DLL load failed".into())
+            Err("SPI set data bits failed".into())
         }
-    }
+    })
 }
 
 /// Manual chip select control
@@ -832,21 +800,14 @@ pub fn ch347_spi_change_cs(
     status: u8,
 ) -> Result<(), String> {
     crate::hardware_safety::ensure_idle(&app, "CH347 SPI 切换片选")?;
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let ok = (ffi.spi_change_cs)(index, status);
-            if to_bool(ok) {
-                Ok(())
-            } else {
-                Err("SPI change CS failed".into())
-            }
+    state.with_driver(index, |ffi| unsafe {
+        let ok = (ffi.spi_change_cs)(index, status);
+        if to_bool(ok) {
+            Ok(())
         } else {
-            Err("CH347DLL load failed".into())
+            Err("SPI change CS failed".into())
         }
-    }
+    })
 }
 
 /// Configure chip select behavior
@@ -863,28 +824,21 @@ pub fn ch347_spi_set_chip_select(
     delay_deactive: u32,
 ) -> Result<(), String> {
     crate::hardware_safety::ensure_idle(&app, "CH347 SPI 配置片选")?;
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let ok = (ffi.spi_set_chip_select)(
-                index,
-                enable_select,
-                chip_select,
-                is_auto_deactive_cs,
-                active_delay,
-                delay_deactive,
-            );
-            if to_bool(ok) {
-                Ok(())
-            } else {
-                Err("SPI set chip select failed".into())
-            }
+    state.with_driver(index, |ffi| unsafe {
+        let ok = (ffi.spi_set_chip_select)(
+            index,
+            enable_select,
+            chip_select,
+            is_auto_deactive_cs,
+            active_delay,
+            delay_deactive,
+        );
+        if to_bool(ok) {
+            Ok(())
         } else {
-            Err("CH347DLL load failed".into())
+            Err("SPI set chip select failed".into())
         }
-    }
+    })
 }
 
 /// SPI write-only transfer (MOSI only, no MISO read).
@@ -915,28 +869,21 @@ pub fn spi_write_core(
     tx_data: Vec<u8>,
     cs: Option<u32>,
 ) -> Result<(), String> {
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
     if tx_data.is_empty() {
         return Err("txData is empty".into());
     }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let chip_select = cs.unwrap_or(0x80);
-            let len = tx_data.len() as u32;
-            let mut buf = tx_data;
-            // CH347Demo: CH347SPI_Write(iIndex, 0x80, iLength, 512, ioBuffer)
-            let ok = (ffi.spi_write)(index, chip_select, len, 512, buf.as_mut_ptr());
-            if to_bool(ok) {
-                Ok(())
-            } else {
-                Err("SPI write failed".into())
-            }
+    state.with_driver(index, |ffi| unsafe {
+        let chip_select = cs.unwrap_or(0x80);
+        let len = tx_data.len() as u32;
+        let mut buf = tx_data;
+        // CH347Demo: CH347SPI_Write(iIndex, 0x80, iLength, 512, ioBuffer)
+        let ok = (ffi.spi_write)(index, chip_select, len, 512, buf.as_mut_ptr());
+        if to_bool(ok) {
+            Ok(())
         } else {
-            Err("CH347DLL load failed".into())
+            Err("SPI write failed".into())
         }
-    }
+    })
 }
 
 /// 与传输无关的大缓冲分块实现（HTTP RGB565 帧与 Tauri 命令共用）。
@@ -947,36 +894,29 @@ pub fn spi_write_chunks_core(
     chunk_size: usize,
     cs: Option<u32>,
 ) -> Result<(), String> {
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
     if tx_data.is_empty() {
         return Ok(());
     }
     if chunk_size == 0 {
         return Err("CH347_SPI_CHUNK_LENGTH_INVALID:0".into());
     }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let chip_select = cs.unwrap_or(0x80);
-            for chunk in tx_data.chunks(chunk_size) {
-                let mut buffer = chunk.to_vec();
-                let ok = (ffi.spi_write)(
-                    index,
-                    chip_select,
-                    buffer.len() as u32,
-                    512,
-                    buffer.as_mut_ptr(),
-                );
-                if !to_bool(ok) {
-                    return Err("SPI write buffer failed".into());
-                }
+    state.with_driver(index, |ffi| unsafe {
+        let chip_select = cs.unwrap_or(0x80);
+        for chunk in tx_data.chunks(chunk_size) {
+            let mut buffer = chunk.to_vec();
+            let ok = (ffi.spi_write)(
+                index,
+                chip_select,
+                buffer.len() as u32,
+                512,
+                buffer.as_mut_ptr(),
+            );
+            if !to_bool(ok) {
+                return Err("SPI write buffer failed".into());
             }
-            Ok(())
-        } else {
-            Err("CH347DLL load failed".into())
         }
-    }
+        Ok(())
+    })
 }
 
 /// SPI fill: 在 Rust 端循环写入指定颜色字节，填充 pixel_count 个像素。
@@ -998,51 +938,44 @@ pub async fn ch347_spi_fill(
     cs: Option<u32>,
 ) -> Result<(), String> {
     crate::hardware_safety::ensure_idle(&app, "CH347 SPI 填充")?;
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
     if color.is_empty() {
         return Err("color is empty".into());
     }
     if pixel_count == 0 {
         return Ok(());
     }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let chip_select = cs.unwrap_or(0x80);
-            let bpp = color.len();
-            // 每次写给 DLL 的块大小（512B = 1 个 USB 包）。实测 CH347 写超时 500ms 是
-            // 按"单次 CH347SPI_Write 调用"计的，USB 吞吐低时大块会超时报
-            // "SPI fill write failed"。512B 即使在 ~1KB/s 也 <500ms，最稳；DLL 不再分包子。
-            const CHUNK_BYTES: usize = 512;
-            let pixels_per_chunk = (CHUNK_BYTES / bpp) as u32;
-            let chunk_len = (pixels_per_chunk as usize) * bpp;
-            // 预生成一个满块的缓冲区，后续按需截取前 len 字节写出
-            let mut chunk = Vec::with_capacity(chunk_len);
-            for _ in 0..pixels_per_chunk {
-                chunk.extend_from_slice(&color);
-            }
-            let mut written: u32 = 0;
-            while written < pixel_count {
-                let n = std::cmp::min(pixels_per_chunk, pixel_count - written);
-                let len = (n as usize) * bpp;
-                let ok = (ffi.spi_write)(
-                    index,
-                    chip_select,
-                    len as u32,
-                    512,
-                    chunk[..len].as_mut_ptr(),
-                );
-                if !to_bool(ok) {
-                    return Err("SPI fill write failed".into());
-                }
-                written += n;
-            }
-            Ok(())
-        } else {
-            Err("CH347DLL load failed".into())
+    state.with_driver(index, |ffi| unsafe {
+        let chip_select = cs.unwrap_or(0x80);
+        let bpp = color.len();
+        // 每次写给 DLL 的块大小（512B = 1 个 USB 包）。实测 CH347 写超时 500ms 是
+        // 按"单次 CH347SPI_Write 调用"计的，USB 吞吐低时大块会超时报
+        // "SPI fill write failed"。512B 即使在 ~1KB/s 也 <500ms，最稳；DLL 不再分包子。
+        const CHUNK_BYTES: usize = 512;
+        let pixels_per_chunk = (CHUNK_BYTES / bpp) as u32;
+        let chunk_len = (pixels_per_chunk as usize) * bpp;
+        // 预生成一个满块的缓冲区，后续按需截取前 len 字节写出
+        let mut chunk = Vec::with_capacity(chunk_len);
+        for _ in 0..pixels_per_chunk {
+            chunk.extend_from_slice(&color);
         }
-    }
+        let mut written: u32 = 0;
+        while written < pixel_count {
+            let n = std::cmp::min(pixels_per_chunk, pixel_count - written);
+            let len = (n as usize) * bpp;
+            let ok = (ffi.spi_write)(
+                index,
+                chip_select,
+                len as u32,
+                512,
+                chunk[..len].as_mut_ptr(),
+            );
+            if !to_bool(ok) {
+                return Err("SPI fill write failed".into());
+            }
+            written += n;
+        }
+        Ok(())
+    })
 }
 
 /// SPI 写任意字节缓冲（分块）。用于 RGB 屏（如 ST7796U2）推一帧/一区域的像素数据。
@@ -1090,28 +1023,21 @@ pub fn spi_read_core(
     read_len: u32,
     cs: Option<u32>,
 ) -> Result<Vec<u8>, String> {
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
     if read_len == 0 {
         return Err("readLen must be > 0".into());
     }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let chip_select = cs.unwrap_or(0x80);
-            let mut buf = vec![0u8; read_len as usize];
-            let mut actual_len: u32 = read_len;
-            let ok = (ffi.spi_read)(index, chip_select, 0, &mut actual_len, buf.as_mut_ptr());
-            if to_bool(ok) {
-                buf.truncate(actual_len as usize);
-                Ok(buf)
-            } else {
-                Err("SPI read failed".into())
-            }
+    state.with_driver(index, |ffi| unsafe {
+        let chip_select = cs.unwrap_or(0x80);
+        let mut buf = vec![0u8; read_len as usize];
+        let mut actual_len: u32 = read_len;
+        let ok = (ffi.spi_read)(index, chip_select, 0, &mut actual_len, buf.as_mut_ptr());
+        if to_bool(ok) {
+            buf.truncate(actual_len as usize);
+            Ok(buf)
         } else {
-            Err("CH347DLL load failed".into())
+            Err("SPI read failed".into())
         }
-    }
+    })
 }
 
 /// SPI full-duplex transfer (WriteRead — MOSI write, MISO read in same buffer).
@@ -1142,24 +1068,17 @@ pub fn spi_transfer_core(
     tx_data: Vec<u8>,
     cs: Option<u32>,
 ) -> Result<Vec<u8>, String> {
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let chip_select = cs.unwrap_or(0x80);
-            let len = tx_data.len() as u32;
-            let mut buf = tx_data;
-            let ok = (ffi.spi_write_read)(index, chip_select, len, buf.as_mut_ptr());
-            if to_bool(ok) {
-                Ok(buf)
-            } else {
-                Err("SPI transfer failed".into())
-            }
+    state.with_driver(index, |ffi| unsafe {
+        let chip_select = cs.unwrap_or(0x80);
+        let len = tx_data.len() as u32;
+        let mut buf = tx_data;
+        let ok = (ffi.spi_write_read)(index, chip_select, len, buf.as_mut_ptr());
+        if to_bool(ok) {
+            Ok(buf)
         } else {
-            Err("CH347DLL load failed".into())
+            Err("SPI transfer failed".into())
         }
-    }
+    })
 }
 
 /// SPI 4-wire stream transfer (high-efficiency full-duplex).
@@ -1178,24 +1097,17 @@ pub fn ch347_spi_stream4(
 ) -> Result<Vec<u8>, String> {
     crate::hardware_safety::ensure_idle(&app, "CH347 SPI 流传输")?;
     let _ = (mode, speed_mhz, data_bits);
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let chip_select = cs.unwrap_or(0x80);
-            let len = tx_data.len() as u32;
-            let mut buf = tx_data;
-            let ok = (ffi.spi_stream4)(index, chip_select, len, buf.as_mut_ptr());
-            if to_bool(ok) {
-                Ok(buf)
-            } else {
-                Err("SPI stream4 failed".into())
-            }
+    state.with_driver(index, |ffi| unsafe {
+        let chip_select = cs.unwrap_or(0x80);
+        let len = tx_data.len() as u32;
+        let mut buf = tx_data;
+        let ok = (ffi.spi_stream4)(index, chip_select, len, buf.as_mut_ptr());
+        if to_bool(ok) {
+            Ok(buf)
         } else {
-            Err("CH347DLL load failed".into())
+            Err("SPI stream4 failed".into())
         }
-    }
+    })
 }
 
 /// GPIO set — control GPIO1-GPIO7 pins. GPIO0 is reserved by hardware.
@@ -1224,20 +1136,42 @@ pub fn gpio_set_core(
     dir_out: u8,
     data_out: u8,
 ) -> Result<(), String> {
-    if !state.is_available() {
-        return Err("CH347DLL not available".into());
-    }
     let (enable, dir_out, data_out) = without_gpio0(enable, dir_out, data_out);
-    unsafe {
-        if let Some(ffi) = Ch347Ffi::load() {
-            let ok = (ffi.gpio_set)(index, enable, dir_out, data_out);
-            if to_bool(ok) {
-                Ok(())
-            } else {
-                Err("GPIO set failed".into())
-            }
+    state.with_driver(index, |ffi| unsafe {
+        let ok = (ffi.gpio_set)(index, enable, dir_out, data_out);
+        if to_bool(ok) {
+            Ok(())
         } else {
-            Err("CH347DLL load failed".into())
+            Err("GPIO set failed".into())
         }
+    })
+}
+
+#[cfg(test)]
+mod lifetime_tests {
+    use super::*;
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+
+    // Run in a separate process with the packaged SDK next to its executable.
+    #[test]
+    #[ignore = "requires the packaged Windows CH347 DLL and an isolated process"]
+    fn idle_state_and_completed_operations_leave_the_sdk_unloaded() {
+        let loaded = || unsafe {
+            GetModuleHandleW(w!("CH347DLLA64.dll")).is_ok()
+                || GetModuleHandleW(w!("CH347DLL.dll")).is_ok()
+        };
+        assert!(!loaded());
+        let state = Ch347State::new();
+        assert!(!loaded());
+        for _ in 0..3 {
+            let first = unsafe { Ch347Ffi::load() }.expect("packaged SDK");
+            let second = unsafe { Ch347Ffi::load() }.expect("second DLL reference");
+            drop(first);
+            assert!(loaded());
+            drop(second);
+            assert!(!loaded());
+        }
+        close_core(&state, 0).unwrap();
+        assert!(!loaded());
     }
 }

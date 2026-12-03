@@ -19,6 +19,7 @@ type ServiceProps = FeedProps & {
   actionError: string;
   busy: boolean;
   run: (fn: () => Promise<unknown>) => Promise<void>;
+  onSetLanAccess: (enabled: boolean) => Promise<void>;
   port: string | undefined;
   onPortChange: (port: string) => void;
 };
@@ -54,6 +55,7 @@ function AgentConnection({
       <div className="mcp-credential">
         <input id="mcp-endpoint" readOnly value={address ?? ''} placeholder={waiting} />
         <CopyFeedbackButton
+          key={address}
           iconOnly
           label="复制地址"
           announcement="已复制地址"
@@ -89,6 +91,7 @@ function AgentConnection({
         />
       </McpTokenField>
       <CopyFeedbackButton
+        key={address}
         className="mcp-copy-connection"
         label="复制地址和令牌"
         announcement="已复制地址和令牌"
@@ -102,9 +105,10 @@ function AgentConnection({
           在客户端填写连接地址，并将请求头设为 <code>Authorization: Bearer &lt;令牌&gt;</code>。
         </p>
         <p>
-          用 <code>lynx_ports</code> 和 <code>lynx_detect</code> 核对端口与设备，再用{' '}
+          用 <code>lynx_ports</code> 查询板型、USB 烧录口和绑定的调试串口，用 <code>lynx_detect</code> 核对烧录设备，再用{' '}
           <code>lynx_flash</code> 提交烧录。用 <code>lynx_job</code> 和返回的任务 ID 查询进度。
         </p>
+        <p><code>lynx_ports</code> 也会列出电源通道。开启电源控制并授权端口后，可用 <code>lynx_power</code> 上电或断电。</p>
         <p>
           开发板还没进入下载模式时，调用 <code>lynx_boot_mode_guide</code>{' '}
           查询对应芯片的串口和按键步骤。
@@ -125,6 +129,7 @@ export function McpService({
   actionError,
   busy,
   run,
+  onSetLanAccess,
   port,
   onPortChange,
   activity,
@@ -132,9 +137,11 @@ export function McpService({
   onHistory,
 }: ServiceProps) {
   const [pendingState, setPendingState] = useState('');
+  const [pendingLan, setPendingLan] = useState<boolean | null>(null);
+  const [lanActionError, setLanActionError] = useState('');
   const endpoint = readError ? null : (data?.endpoint ?? null);
   const lanEndpoint = readError ? null : (data?.lanEndpoint ?? null);
-  const lanEnabled = data?.lanEnabled ?? false;
+  const lanEnabled = pendingLan ?? data?.lanEnabled ?? false;
   const lanError = readError ? null : data?.lanError;
   const startupPort = data?.mcpStartupPort ?? null;
   const portText = mcpPortText(endpoint, port ?? String(startupPort ?? defaultMcpPort));
@@ -144,8 +151,18 @@ export function McpService({
     : pendingState || (!data ? '读取中' : endpoint ? '监听中' : '未启动');
   const waiting = readError ? '暂时无法读取连接信息' : !data ? '正在读取…' : '启动服务后可用';
   const client = activity.data?.lastClient;
-  const setLanEnabled = (enabled: boolean) =>
-    run(() => invokeCommand('station_mcp_lan', { enabled }));
+
+  async function setLanEnabled(enabled: boolean) {
+    setPendingLan(enabled);
+    setLanActionError('');
+    try {
+      await onSetLanAccess(enabled);
+    } catch (e) {
+      setLanActionError(formatErrorMessage(e));
+    } finally {
+      setPendingLan(null);
+    }
+  }
 
   async function setServiceEnabled(enable: boolean) {
     if (portNumber === null) return;
@@ -256,16 +273,17 @@ export function McpService({
               aria-label="局域网访问"
               aria-describedby="mcp-lan-description"
               checked={lanEnabled}
-              disabled={busy || !data || !!readError}
+              disabled={busy || pendingLan !== null || !data || !!readError}
               onChange={(e) => void setLanEnabled(e.target.checked)}
             />
           </label>
+          {lanActionError && <p className="feed-error" role="alert">{lanActionError}</p>}
           {lanError && (
             <div className="mcp-lan-error">
               <p className="feed-error" role="alert">
                 {lanError}
               </p>
-              <button type="button" disabled={busy} onClick={() => void setLanEnabled(true)}>
+              <button type="button" disabled={busy || pendingLan !== null} onClick={() => void setLanEnabled(true)}>
                 重试局域网监听
               </button>
             </div>
@@ -293,7 +311,7 @@ export function McpService({
           )}
         </section>
         <AgentConnection
-          key={lanEndpoint ?? endpoint ?? 'offline'}
+          key={endpoint ?? 'offline'}
           endpoint={endpoint}
           lanEndpoint={lanEndpoint}
           token={endpoint ? (data?.token ?? null) : null}

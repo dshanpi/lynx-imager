@@ -8,6 +8,7 @@ import { TaskRecords } from './Components/Imager/TaskRecords';
 import { StudioHeader } from './Components/Imager/StudioHeader';
 import { useCustomWindow, WindowControls } from './Components/Imager/WindowControls';
 import { FlashHome } from './Components/Imager/FlashHome';
+import { OnlinePorts } from './Components/Imager/OnlinePorts';
 import { FirstLaunchIntro } from './Components/Imager/FirstLaunchIntro';
 import {
   clearImagerHistory,
@@ -462,13 +463,17 @@ const AppContent: React.FC = () => {
                   </div>
                 ))}
               </nav>
-              <small className="studio-version">LYNX Imager · v{version}</small>
+              <footer className="studio-rail-footer">
+                <OnlinePorts key={stationRevision} />
+                <small className="studio-version">LYNX Imager · v{version}</small>
+              </footer>
             </aside>
             {/* Keep the wizard mounted so workspace navigation preserves its current step and task. */}
             <div className="imager-screen" hidden={!wizardVisible}>
               <ImagerPage
                 key={launch.id}
                 initialPlatform={launch.platform}
+                onSwitchPlatform={() => setLaunch(({ id }) => ({ platform: null, id: id + 1 }))}
                 platformOnly={addingPlatform}
                 onSavePlatform={savePlatform}
                 onCancelPlatform={() => navigate('home')}

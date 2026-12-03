@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
+import { confirm } from '@tauri-apps/plugin-dialog';
 import { LynxIcon } from '../../CoreUI';
 import { invokeCommand } from '../../Platform/IPC';
-import type { StationCandidate, StationPort } from '../../Platform/IPC/contracts/Station';
+import type {
+  StationCandidate,
+  StationPort,
+  StationPowerBinding,
+} from '../../Platform/IPC/contracts/Station';
 import { formatErrorMessage } from '../../Utils';
 import { batchFileName } from './BatchRecipeForm';
 import type { PanelProps } from './StationPanel';
+import { SerialBindingForm } from './SerialBindingForm';
+import { PowerBindingForm } from './PowerBindingForm';
 import './PortPanel.css';
 
 const portStatus = {
@@ -24,11 +31,49 @@ export function PortPanel({
   data,
   busy,
   run,
+  onSetPowerControl,
   onOpenWizard,
-}: PanelProps & { onOpenWizard: () => void }) {
+}: PanelProps & {
+  onOpenWizard: () => void;
+  onSetPowerControl: (enabled: boolean) => Promise<void>;
+}) {
   const [editing, setEditing] = useState<string | null>(null);
+  const [serialEditor, setSerialEditor] = useState<string | null>(null);
+  const [powerEditor, setPowerEditor] = useState<string | null>(null);
+  const [pendingPowerControl, setPendingPowerControl] = useState<boolean | null>(null);
+  const [powerControlError, setPowerControlError] = useState('');
+  const [sendingPower, setSendingPower] = useState(false);
   const entries = Object.entries(data.ports);
   const canCreate = Object.keys(data.recipes).length > 0;
+  async function togglePowerControl(enabled: boolean) {
+    setPendingPowerControl(enabled);
+    setPowerControlError('');
+    try {
+      await onSetPowerControl(enabled);
+      if (!enabled) setPowerEditor(null);
+    } catch (e) {
+      setPowerControlError(formatErrorMessage(e));
+    } finally {
+      setPendingPowerControl(null);
+    }
+  }
+  async function sendPower(name: string, expected: StationPowerBinding, action: 'on' | 'off') {
+    setSendingPower(true);
+    try {
+      if (
+        action === 'off' &&
+        !(await confirm('断开「' + name + '」GPIO' + expected.gpio + ' 的电源？', {
+          title: '确认断电',
+          kind: 'warning',
+        }))
+      )
+        return false;
+      await invokeCommand('station_power', { name, expected, action });
+      return true;
+    } finally {
+      setSendingPower(false);
+    }
+  }
   if (editing !== null) {
     return (
       <PortEditor
@@ -48,6 +93,17 @@ export function PortPanel({
           <h2 id="ports-list-title">
             已绑定的 USB 口 <small>{entries.length} 个</small>
           </h2>
+          <label className="ports-power-toggle" title="启用后可单独操作各端口的上电、断电。关闭后保留绑定并释放控制器。">
+            电源控制
+            <input
+              type="checkbox"
+              role="switch"
+              className="mcp-switch"
+              checked={pendingPowerControl ?? data.powerControlEnabled}
+              disabled={busy || pendingPowerControl !== null}
+              onChange={(event) => void togglePowerControl(event.target.checked)}
+            />
+          </label>
           {canCreate && (
             <button
               type="button"
@@ -59,6 +115,7 @@ export function PortPanel({
             </button>
           )}
         </header>
+        {powerControlError && <p className="station-error" role="alert">{powerControlError}</p>}
         {entries.length === 0 ? (
           <div className="ports-empty">
             <span className="ports-icon">
@@ -80,6 +137,8 @@ export function PortPanel({
             <div className="ports-columns" aria-hidden="true">
               <span>USB 口 / 状态</span>
               <span>当前烧录配置</span>
+              <span>调试串口</span>
+              <span>电源</span>
               <span>Agent 权限</span>
               <span>操作</span>
             </div>
@@ -116,6 +175,26 @@ export function PortPanel({
                         <small>{factoryRecipes.join('、')}</small>
                       )}
                     </div>
+                    <div className="port-serial">
+                      <button
+                        type="button"
+                        aria-label={name + ' 的调试串口：' + (port.serial?.port || '未绑定')}
+                        aria-expanded={serialEditor === name}
+                        disabled={busy || inUse}
+                        onClick={() => { setPowerEditor(null); setSerialEditor(serialEditor === name ? null : name); }}
+                      >
+                        {port.serial?.port || '绑定串口'}
+                      </button>
+                    </div>
+                    <div className="port-power">
+                      <button type="button"
+                        disabled={busy || inUse || pendingPowerControl !== null || !data.powerControlEnabled}
+                        aria-label={name + ' 的电源：' + (port.power ? 'GPIO' + port.power.gpio : '未绑定')}
+                        aria-expanded={data.powerControlEnabled && powerEditor === name}
+                        onClick={() => { setSerialEditor(null); setPowerEditor(powerEditor === name ? null : name); }}>
+                        {port.power ? 'GPIO' + port.power.gpio : '绑定电源'}
+                      </button>
+                    </div>
                     <div className="port-permissions">
                       {port.agentFlash && (
                         <span data-granted={port.enabled}>
@@ -123,7 +202,10 @@ export function PortPanel({
                         </span>
                       )}
                       {port.agentBind && <span data-granted>允许换配置</span>}
-                      {!port.agentFlash && !port.agentBind && <span>未授权</span>}
+                      {port.power?.agentControl && <span data-granted={port.enabled && data.powerControlEnabled}>
+                        {port.enabled && data.powerControlEnabled ? '允许控电' : '控电已暂停'}
+                      </span>}
+                      {!port.agentFlash && !port.agentBind && !port.power?.agentControl && <span>未授权</span>}
                     </div>
                     <div className="port-row-actions">
                       <button
@@ -152,6 +234,28 @@ export function PortPanel({
                         <LynxIcon name="chevron-right" size={16} />
                       </button>
                     </div>
+                    {serialEditor === name && (
+                      <SerialBindingForm
+                        key={port.physical}
+                        name={name}
+                        data={data}
+                        busy={busy || inUse}
+                        run={run}
+                        onClose={() => setSerialEditor(null)}
+                      />
+                    )}
+                    {data.powerControlEnabled && powerEditor === name && (
+                      <PowerBindingForm
+                        key={JSON.stringify([port.physical, port.power])}
+                        name={name}
+                        data={data}
+                        busy={busy || inUse || pendingPowerControl !== null}
+                        run={run}
+                        sendingPower={sendingPower}
+                        onPower={sendPower}
+                        onClose={() => setPowerEditor(null)}
+                      />
+                    )}
                   </li>
                 );
               })}

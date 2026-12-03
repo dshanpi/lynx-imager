@@ -45,6 +45,7 @@ interface Props {
   snapshot: V2WriteSnapshot;
   task?: Task;
   busy: boolean;
+  preparation?: string;
   confirmBlocker?: string;
   devicePicker?: ReactNode;
   reviewTarget?: object | null;
@@ -52,6 +53,7 @@ interface Props {
   onStart: (confirmed: true) => void;
   onBack: () => void;
   onRetry: () => void;
+  onSwitchPlatform: () => void;
   onOpenRecords?: () => void;
 }
 const stages: Array<[string, LynxIconName]> = [
@@ -350,7 +352,7 @@ function Confirm({
     s.eraseEmmcUserArea ?? /(?:瑞芯微主线 eMMC 整盘|Rockchip eMMC 完整镜像)/i.test(s.route);
   const reminderKey = wholeEmmc ? emmcEraseReminderKey : writeReminderKey;
   const f101Physical = s.chip.toUpperCase() === 'F101' && /物理|主线.*NOR/i.test(s.route);
-  const actions = useRef<HTMLElement>(null);
+  const [scopeReviewed, setScopeReviewed] = useState(true);
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     scroll.current?.querySelector<HTMLElement>('h2[tabindex]')?.focus({ preventScroll: true });
@@ -487,41 +489,45 @@ function Confirm({
           </section>
         </div>
       </div>
-      <footer className="v2w-confirm-actions" ref={actions}>
+      <footer className="v2w-confirm-actions">
         {confirmBlocker && (
           <span className="v2w-confirm-status" role="status">
             {confirmBlocker}
           </span>
         )}
-        {skipReminder && (
-          <button
-            type="button"
-            className="v2w-reset-reminder"
-            disabled={busy}
+        <div className="v2w-confirm-controls">
+          <label className="v2w-scope-choice">
+            <input
+              type="checkbox"
+              checked={scopeReviewed}
+              disabled={busy}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setScopeReviewed(checked);
+                if (!checked && skipReminder) {
+                  saveWriteReminder(reminderKey, false);
+                  setSkipReminder(false);
+                }
+              }}
+            />
+            我已核对目标设备和烧录范围
+          </label>
+          <ToolButton icon="arrow-left" onClick={back} disabled={busy}>
+            返回选镜像
+          </ToolButton>
+          <ToolButton
+            icon="play"
+            primary
+            id="v2-confirm-flash"
+            disabled={busy || !!confirmBlocker || !scopeReviewed}
             onClick={() => {
-              saveWriteReminder(reminderKey, false);
-              setSkipReminder(false);
-              actions.current?.querySelector<HTMLButtonElement>('.v2w-primary')?.focus();
+              if (skipWriteReminder(reminderKey, skipReminder)) onStart(true);
+              else setReminder({ target: reviewTarget });
             }}
           >
-            恢复核对提醒
-          </button>
-        )}
-        <ToolButton icon="arrow-left" onClick={back} disabled={busy}>
-          返回选镜像
-        </ToolButton>
-        <ToolButton
-          icon="play"
-          primary
-          id="v2-confirm-flash"
-          disabled={busy || !!confirmBlocker}
-          onClick={() => {
-            if (skipWriteReminder(reminderKey, skipReminder)) onStart(true);
-            else setReminder({ target: reviewTarget });
-          }}
-        >
-          {busy ? '正在复核…' : '确认烧录'}
-        </ToolButton>
+            确认烧录
+          </ToolButton>
+        </div>
       </footer>
       {showReminder && (
         <WriteReminder
@@ -1146,7 +1152,34 @@ export function V2Write(props: Props) {
     }
   }
   let body;
-  if (!task?.id) body = <Confirm {...props} />;
+  if (props.preparation)
+    body = (
+      <div className="v2w-layout v2w-running">
+        <section className="v2w-card v2w-progress" aria-label="烧录准备">
+          <header className="run-heading">
+            <div>
+              <span className="run-status">
+                <i />
+                烧录准备
+              </span>
+              <h2 role="status">{props.preparation}</h2>
+              <p>{[snapshot.board, snapshot.storage, snapshot.port].filter(Boolean).join(' · ')}</p>
+            </div>
+          </header>
+          <div className="v2w-progress-line">
+            <progress aria-label="准备进度" />
+            <div className="run-file">
+              <span title={snapshot.imagePath}>
+                <LynxIcon name="document" size={16} />
+                {basename(snapshot.imagePath)}
+              </span>
+            </div>
+          </div>
+          <p>检查通过后自动开始烧录，请保持供电与 USB 连接。</p>
+        </section>
+      </div>
+    );
+  else if (!task?.id) body = <Confirm {...props} />;
   else if (!ended(task.status))
     body = (
       <div className="v2w-layout v2w-running">
@@ -1189,6 +1222,9 @@ export function V2Write(props: Props) {
         <div className="v2w-success-actions" role="group" aria-label="烧录完成操作">
           <ToolButton icon="add" primary onClick={onRetry}>
             烧录另一块板
+          </ToolButton>
+          <ToolButton icon="board" onClick={props.onSwitchPlatform}>
+            切换芯片平台
           </ToolButton>
           {onOpenRecords && (
             <ToolButton icon="document" onClick={onOpenRecords}>

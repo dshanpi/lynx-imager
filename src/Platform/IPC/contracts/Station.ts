@@ -1,4 +1,5 @@
 import type { IpcCommandSpec } from '../Types';
+import type { Ch347Device, SerialIdentity } from '../Commands';
 
 export interface StationRecipe {
   name: string;
@@ -11,6 +12,8 @@ export interface StationRecipe {
   options: object;
 }
 export interface StationPort {
+  power?: StationPowerBinding;
+  serial?: SerialIdentity;
   physical?: string;
   routes: Record<string, string>;
   factoryRoutes?: Record<string, string>;
@@ -19,10 +22,23 @@ export interface StationPort {
   agentFlash: boolean;
   agentBind: boolean;
 }
+export interface StationPowerBinding {
+  controllerId: string;
+  gpio: number;
+  activeHigh: boolean;
+  agentControl: boolean;
+}
 export interface StationCandidate {
   key: string;
   physical: string;
   label: string;
+}
+export interface OnlinePort {
+  physical: string;
+  location: string;
+  name: string | null;
+  vendor: string;
+  model: string | null;
 }
 export interface RecentSingleTarget {
   name: string;
@@ -41,6 +57,7 @@ export interface StationSlot {
   progress: number | null;
 }
 export interface StationSnapshot {
+  powerControlEnabled: boolean;
   recipes: Record<string, StationRecipe>;
   ports: Record<string, StationPort>;
   reservedPorts: string[];
@@ -107,6 +124,7 @@ export interface StationCommands {
   station_activity: IpcCommandSpec<Record<string, never>, StationActivity>;
   station_recipe: IpcCommandSpec<{ recipe: StationRecipe; createOnly?: boolean }, void>;
   station_state: IpcCommandSpec<Record<string, never>, StationSnapshot>;
+  station_online_ports: IpcCommandSpec<Record<string, never>, OnlinePort[]>;
   station_recent_single_ports: IpcCommandSpec<Record<string, never>, RecentSingleTarget[]>;
   station_scan: IpcCommandSpec<{ recipe: string }, StationCandidate[]>;
   station_port: IpcCommandSpec<
@@ -124,6 +142,11 @@ export interface StationCommands {
     void
   >;
   station_port_enabled: IpcCommandSpec<{ name: string; enabled: boolean }, void>;
+  station_bind_serial: IpcCommandSpec<{ name: string; physical: string; serial: SerialIdentity | null }, void>;
+  station_set_power_control: IpcCommandSpec<{ enabled: boolean }, void>;
+  station_power_controllers: IpcCommandSpec<undefined, Ch347Device[]>;
+  station_bind_power: IpcCommandSpec<{ name: string; physical: string; expected: StationPowerBinding | null; binding: StationPowerBinding | null }, void>;
+  station_power: IpcCommandSpec<{ name: string; expected: StationPowerBinding; action: 'on' | 'off' }, void>;
   station_forget: IpcCommandSpec<{ name: string }, void>;
   station_jobs: IpcCommandSpec<{ filter: StationFilter }, StationJob[]>;
   station_flash: IpcCommandSpec<

@@ -3,7 +3,13 @@ import { FirmwareProfileForm } from '../Workbench/FirmwareLifecyclePanel';
 import { SaveRecipe } from './StationPanel';
 import { HostCardWriter } from './HostCardWriter';
 import { V2BoardPicker } from './TargetPicker';
-import { isSavablePlatform, readRecentImages, type FlashPlatform } from './imagerHistory';
+import {
+  isSavablePlatform,
+  readLastFlash,
+  writeLastFlash,
+  type FlashPlatform,
+  type LastFlash,
+} from './imagerHistory';
 import {
   genericCardReader,
   manufacturers,
@@ -49,6 +55,7 @@ import {
   vendorNeedsLoader,
   vendorRoutes,
   vendorGate,
+  vendorTargetGate,
   vendorFlashOptions,
   type VendorInspection,
   type VendorSelection,
@@ -89,8 +96,8 @@ const BOARD_PRESETS: BoardPreset[] = [
     chip: '全志 · F101',
     storage: 'SPI NOR',
     mode: 'FEL',
-    route: 'mainline_spinor',
-    needsLoader: true,
+    route: 'vendor',
+    needsLoader: false,
   },
   ...allwinnerModels.map((model): BoardPreset => ({
     id: allwinnerEmmcPreset(model),
@@ -99,8 +106,8 @@ const BOARD_PRESETS: BoardPreset[] = [
     chip: '全志 · ' + model,
     storage: 'eMMC',
     mode: 'FEL',
-    route: 'mainline_emmc',
-    needsLoader: true,
+    route: 'vendor',
+    needsLoader: false,
   })),
   ...rockchipModels.map((model): BoardPreset => ({
     id: model.toLowerCase(),
@@ -109,8 +116,8 @@ const BOARD_PRESETS: BoardPreset[] = [
     chip: '瑞芯微 · ' + model,
     storage: 'eMMC',
     mode: 'Maskrom / Loader',
-    route: 'rockchip_raw_emmc',
-    needsLoader: true,
+    route: 'vendor',
+    needsLoader: false,
     loaderLabel: 'Rockchip Loader',
   })),
   {
@@ -175,33 +182,39 @@ function platformPreset(choice: TargetChoice | null) {
     : (profiles[choice.model]?.preset ?? null);
 }
 
-function platformRoutes(choice: TargetChoice | null, variant = '') {
+function platformRoutes(
+  choice: TargetChoice | null,
+  variant = ''
+): {
+  selection: VendorSelection | null;
+  routeOverride: BasicRoute | null;
+  lastFlash: LastFlash | null;
+} {
   const presetId = platformPreset(choice);
   const preset = BOARD_PRESETS.find((p) => p.id === presetId);
-  let selection: VendorSelection | null = null;
-  let routeOverride: BasicRoute | null = null;
-  if (choice && preset && !choice.reader) {
-    const name = variant.trim() || (preset.chipVendor === 'allwinner' ? preset.name : choice.model);
-    const scope = [choice.model, choice.medium, name];
-    const recent = readRecentImages().filter(
-      (i) => i.boardId === preset.id && i.boardName === name
-    );
-    function lastRoute<T extends string>(routes: T[]) {
-      for (const file of recent) {
-        const route = routes.find((r) => file.scope === JSON.stringify([...scope, r]));
-        if (route) return route;
-      }
-    }
-    if (preset.chipVendor === 'allwinner') {
-      const mainline = awMainline(choice.medium);
-      routeOverride = lastRoute<BasicRoute>(mainline ? ['vendor', mainline] : ['vendor']) ?? null;
-    } else {
-      selection = defaultVendorSelection(preset.chipVendor);
-      selection.route =
-        lastRoute(vendorRoutes[preset.chipVendor]?.map((r) => r.route) ?? []) ?? selection.route;
-    }
+  if (!choice || !preset || choice.reader)
+    return { selection: null, routeOverride: null, lastFlash: null };
+  const allwinner = preset.chipVendor === 'allwinner';
+  const name = variant.trim() || (allwinner ? preset.name : choice.model);
+  const scope: [string, string, string] = [choice.model, choice.medium, name];
+  if (allwinner) {
+    const mainline = awMainline(choice.medium);
+    const lastFlash = readLastFlash(scope, mainline ? ['vendor', mainline] : ['vendor']);
+    return {
+      selection: null,
+      routeOverride: mainline && lastFlash?.route === mainline ? mainline : null,
+      lastFlash,
+    };
   }
-  return { selection, routeOverride };
+  const selection = defaultVendorSelection(preset.chipVendor);
+  const routes = vendorRoutes[preset.chipVendor] ?? [];
+  const lastFlash = readLastFlash(
+    scope,
+    routes.map(({ route }) => route)
+  );
+  selection.route =
+    routes.find(({ route }) => route === lastFlash?.route)?.route ?? selection.route;
+  return { selection, routeOverride: null, lastFlash };
 }
 
 type Files = { image: FileIdentity; loader: FileIdentity | null };
@@ -215,6 +228,7 @@ type Preflight = Target & {
 interface ImagerPageProps {
   active: boolean;
   initialPlatform: FlashPlatform | null;
+  onSwitchPlatform: () => void;
   platformOnly: boolean;
   onSavePlatform: (platform: FlashPlatform) => boolean;
   onCancelPlatform: () => void;
@@ -295,6 +309,7 @@ async function resolveFlashTarget(device: WorkbenchDevice) {
 export function ImagerPage({
   active,
   initialPlatform,
+  onSwitchPlatform,
   platformOnly,
   onSavePlatform,
   onCancelPlatform,
@@ -330,8 +345,8 @@ export function ImagerPage({
   );
   const [interfaceRevision, refreshInterface] = useState(0);
   const [source, setSource] = useState<V2ImageSource>('local');
-  const [imagePath, setImagePath] = useState('');
-  const [loaderPath, setLoaderPath] = useState('');
+  const [imagePath, setImagePath] = useState(routes.lastFlash?.path ?? '');
+  const [loaderPath, setLoaderPath] = useState(routes.lastFlash?.loaderPath ?? '');
   const [imageRevision, recheckImage] = useState(0);
   const [loaderRevision, recheckLoader] = useState(0);
   const [candidate, setCandidate] = useState<StagedFirmware | null>(null);
@@ -344,6 +359,7 @@ export function ImagerPage({
   const [failedPreflight, setFailedPreflight] = useState<PreflightContext | null>(null);
   const reviewedContext = useRef<PreflightContext | null>(null);
   const lock = useRef(false);
+  const pendingReview = useRef<{ selected: Target; confirmed: true } | null>(null);
   const reviewingUsb = useRef<WorkbenchFlasherDevice | null>(null);
   const [watchReady, setWatchReady] = useState(false);
   const [watchError, setWatchError] = useState('');
@@ -423,6 +439,8 @@ export function ImagerPage({
   const task = useBasicTask(taskId);
   const recordedTask = useRef('');
   const targetMedium = board?.storage;
+  const flashRoute = vendorRoute ?? board?.route;
+  const flashLoader = board?.needsLoader ? (target?.publishedFiles?.loaderPath ?? loaderPath) : '';
   useEffect(() => {
     if (
       !taskId ||
@@ -434,6 +452,14 @@ export function ImagerPage({
     )
       return;
     recordedTask.current = taskId;
+    const path = target.publishedFiles?.imagePath ?? imagePath;
+    if (choice && flashRoute) {
+      writeLastFlash([choice.model, targetMedium, boardName], {
+        route: flashRoute,
+        path,
+        loaderPath: flashLoader,
+      });
+    }
     onSingleFlash({
       name: target.device.name,
       binding: target.usb.key,
@@ -442,9 +468,12 @@ export function ImagerPage({
       locationLabel: portLabel(target.usb),
       model: boardName,
       medium: targetMedium,
-      image: target.publishedFiles?.imagePath ?? imagePath,
+      image: path,
     });
   }, [
+    choice,
+    flashRoute,
+    flashLoader,
     boardName,
     imagePath,
     onSingleFlash,
@@ -471,7 +500,9 @@ export function ImagerPage({
         : undefined;
   const statusTarget =
     (choice?.reader ? choice.model : selected?.device.name || boardName) || '未选择板子';
-  const watchTarget = (active || !!selected) && !choice?.reader && step === 3 && !taskId;
+  const preparing = step === 4 && !taskId && !choice?.reader;
+  const reviewing = step === 3 || preparing;
+  const watchTarget = (active || !!selected) && !choice?.reader && reviewing && !taskId;
   // Keep monitoring the confirmed target while the user visits another workspace.
   // A second board can reconnect to the same USB port with the same VID/PID.
   useEffect(() => {
@@ -519,10 +550,10 @@ export function ImagerPage({
     setError('');
     setFailedPreflight(null);
   }
-  function clearFiles() {
+  function resetFiles(lastFlash: LastFlash | null = null) {
     setReviewReady(false);
-    setImagePath('');
-    setLoaderPath('');
+    setImagePath(lastFlash?.path ?? '');
+    setLoaderPath(lastFlash?.loaderPath ?? '');
     setCandidate(null);
   }
   function chooseHardware(next: TargetChoice | null) {
@@ -535,8 +566,9 @@ export function ImagerPage({
     setPlatformSaveError('');
     setChoice(next);
     invalidate();
-    clearFiles();
-    setRoutes(platformRoutes(next));
+    const nextRoutes = platformRoutes(next);
+    resetFiles(nextRoutes.lastFlash);
+    setRoutes(nextRoutes);
     setBoardVariant('');
     setSource('local');
     setSelected(null);
@@ -545,15 +577,16 @@ export function ImagerPage({
   function selectVariant(name: string) {
     if (name === boardVariant) return;
     invalidate();
-    clearFiles();
+    const nextRoutes = platformRoutes(choice, name);
+    resetFiles(nextRoutes.lastFlash);
     setSelected(null);
     setBoardVariant(name);
-    setRoutes(platformRoutes(choice, name));
+    setRoutes(nextRoutes);
   }
   function changeSource(value: V2ImageSource) {
     if (value === source) return;
     invalidate();
-    if (value === 'catalog' || source === 'catalog') clearFiles();
+    if (value === 'catalog' || source === 'catalog') resetFiles();
     setSelected(null);
     setSource(value);
   }
@@ -586,7 +619,7 @@ export function ImagerPage({
     if (candidate || next === routeKey) return;
     setRoutes((r) => ({ ...r, routeOverride: next }));
     if (source === 'catalog' && next !== 'mainline_spinor') setSource('local');
-    clearFiles();
+    resetFiles();
     setSelected(null);
     invalidate();
   }
@@ -599,7 +632,7 @@ export function ImagerPage({
   function changeVendor(next: VendorSelection) {
     reviewingUsb.current = null;
     if (selection?.route !== next.route) {
-      clearFiles();
+      resetFiles();
       setSelected(null);
     }
     setRoutes((r) => ({ ...r, selection: next }));
@@ -704,12 +737,18 @@ export function ImagerPage({
     if (to === 1) setShowManufacturers(!manufacturer);
     setStep(to);
   }
-  async function run(label: string, fn: () => Promise<void>) {
-    if (lock.current || running) return;
+  function beginOperation(label: string) {
+    if (lock.current || running) return false;
     lock.current = true;
     setBusy(label);
     setError('');
     setFailedPreflight(null);
+    return true;
+  }
+  async function run(label: string, fn: () => Promise<void>) {
+    if (beginOperation(label)) await finishOperation(fn);
+  }
+  async function finishOperation(fn: () => Promise<void>) {
     try {
       await fn();
     } catch (e) {
@@ -717,7 +756,9 @@ export function ImagerPage({
         reviewingUsb.current = null;
         setFailedPreflight(reviewedContext.current);
         setSelected(null);
+        setTarget(null);
         setCount(null);
+        setStep(3);
       }
       setError(formatErrorMessage(e));
     } finally {
@@ -764,20 +805,23 @@ export function ImagerPage({
       throw new Error('厂商镜像或依赖文件已变化，请返回选择系统并重新分析。');
     return signature;
   }
+  function reviewContext({ device, usb }: Target, preset: BoardPreset): PreflightContext {
+    return {
+      board: boardName,
+      device: device.name,
+      route,
+      storage: preset.storage,
+      imagePath,
+      loaderPath: preset.needsLoader ? loaderPath : '',
+      usb: usb.key,
+      usbId: [usb.vid, usb.pid].map((v) => v.toString(16).padStart(4, '0')).join(':'),
+      mode: usb.mode,
+    };
+  }
   const prepareConfirmation = useEffectEvent(async (current: () => boolean) => {
     if (!selected || !board || !watchReady) return;
     const reviewing = selected.usb;
-    reviewedContext.current = {
-      board: boardName,
-      device: selected.device.name,
-      route,
-      storage: board.storage,
-      imagePath,
-      loaderPath: board.needsLoader ? loaderPath : '',
-      usb: reviewing.key,
-      usbId: [reviewing.vid, reviewing.pid].map((v) => v.toString(16).padStart(4, '0')).join(':'),
-      mode: reviewing.mode,
-    };
+    reviewedContext.current = reviewContext(selected, board);
     reviewingUsb.current = reviewing;
     if (!candidate) {
       const device = await resolveFlashTarget(selected.device);
@@ -830,16 +874,15 @@ export function ImagerPage({
     reviewingUsb.current = fresh.usb;
     setTarget({ ...fresh, files, ticket, vendorEvidence, publishedFiles });
   });
-  async function startFlash(confirmed: boolean) {
+  async function submitConfirmedFlash(confirmed: true) {
     if (
       !board ||
-      !confirmed ||
       !target?.device.id ||
       taskId ||
       confirmBlocker ||
       reviewingUsb.current !== target.usb
     )
-      return;
+      throw new PreSubmitError('目标或文件已变化，请重新确认。');
     const deviceId = target.device.id;
     let submitted = false;
     try {
@@ -903,14 +946,6 @@ export function ImagerPage({
       throw new Error('提交未取得任务编号，请先在任务记录核对设备状态。' + formatErrorMessage(e));
     }
   }
-  function retry() {
-    if (!terminal) return;
-    setTaskId('');
-    invalidate();
-    setSelected(null);
-    setCount(null);
-    setStep(3);
-  }
   const vendorLabels: Record<string, string> = {
     'rk-update': '瑞芯微厂商升级包',
     'rk-emmc': '瑞芯微主线 eMMC 整盘',
@@ -944,8 +979,8 @@ export function ImagerPage({
     (candidate && image?.value && !imageValid ? '镜像 SHA-256 与清单不符。' : '');
   const vendorFileIssue = selection && inspection ? vendorGate(selection, inspection) : '';
   const targetIssue =
-    step === 3 && selection && selected && (!rockchipLocal || inspection)
-      ? vendorGate(selection, inspection, selected.usb, 'target', selected.device, choice?.medium)
+    reviewing && selection && selected
+      ? vendorTargetGate(selection, inspection, selected.usb, selected.device, choice?.medium)
       : '';
   const filesReady =
     (rockchipLocal || reviewReady) &&
@@ -954,17 +989,49 @@ export function ImagerPage({
     (!selection || (!!inspection && !vendorFileIssue));
   const cardReader = !!choice?.reader;
   const pathsSelected = !!imagePath.trim() && (!board?.needsLoader || !!loaderPath.trim());
-  const fileProblem = imageError || loader?.error || vendorFileIssue || reviewProblem;
+  const fileProblem =
+    imageError ||
+    loader?.error ||
+    (candidate && loader?.value && !loaderValid ? 'Loader SHA-256 与清单不符。' : '') ||
+    vendorFileIssue ||
+    reviewProblem;
   const confirmBlocker =
     fileProblem ||
-    (!filesReady && '正在检查所选文件…') ||
+    (!pathsSelected && '请选择镜像和所需的 Loader') ||
     (!selected && '请选择 USB 设备') ||
     targetIssue ||
     (!watchReady && (watchError || '正在检测 USB 设备…')) ||
-    (!target && (error || '正在准备所选设备…')) ||
+    (!target && error) ||
     '';
+  function confirmFlash(confirmed: true) {
+    if (!confirmed || !selected || !board || taskId || confirmBlocker) return;
+    if (target && reviewingUsb.current !== target.usb) return;
+    if (!beginOperation('正在检查镜像和设备')) return;
+    reviewedContext.current = reviewContext(selected, board);
+    reviewingUsb.current = target?.usb ?? selected.usb;
+    pendingReview.current = { selected, confirmed };
+    setStep(4);
+  }
+  // Resume once with the checked files and target from the current render.
+  useEffect(() => {
+    const pending = pendingReview.current;
+    if (!pending) return;
+    const problem =
+      error ||
+      confirmBlocker ||
+      (selected !== pending.selected || !reviewingUsb.current
+        ? '目标 USB 连接已变化，请重新选择设备。'
+        : '');
+    if (!problem && !(filesReady && target)) return;
+    pendingReview.current = null;
+    setBusy('正在复核设备和文件指纹');
+    void finishOperation(async () => {
+      if (problem) throw new PreSubmitError(problem);
+      await submitConfirmedFlash(pending.confirmed);
+    });
+  });
   const canPrepare =
-    step === 3 &&
+    reviewing &&
     watchReady &&
     !failedPreflight &&
     !targetIssue &&
@@ -1028,15 +1095,13 @@ export function ImagerPage({
     manufacturers.find((v) => v.id === manufacturer)?.brand ?? (cardReader ? '读卡器直写' : ''),
     boardName || choice?.model,
     baseName(imagePath),
-    cardReader
-      ? readerName
-      : selected && [selected.usb.mode, selected.usb.port].filter(Boolean).join(' · '),
+    cardReader ? readerName : usb && [usb.mode, usb.port].filter(Boolean).join(' · '),
   ];
   const stageComplete = [
     !!manufacturer,
     hardwareReady,
     cardReader ? !!imagePath : filesReady,
-    !!(cardReader ? readerName : selected),
+    !!(cardReader ? readerName : usb),
   ];
   const prompts = [
     '选择芯片厂商',
@@ -1051,13 +1116,18 @@ export function ImagerPage({
     number: index + 1,
   })).slice(directCard ? 2 : 0, platformOnly ? 2 : STEPS.length);
   function canVisitStage(n: number) {
-    if (locked || taskId) return false;
+    if (locked) return false;
+    if (terminal) return true;
     if (n === 1) return true;
     if (n === 2) return !!manufacturer;
     return !platformOnly && hardwareReady && (n === 3 || canConnect);
   }
   function selectStage(n: number) {
-    if (!canVisitStage(n) || (n === stage && !(cardReader && step === 4))) return;
+    if (!canVisitStage(n) || (n === stage && step !== 4)) return;
+    if (terminal) {
+      setTaskId('');
+      selectTarget(null, null);
+    }
     if (step === 1 && n >= 3 && choice) saveHardware(choice, boardVariant);
     invalidate();
     setCount(null);
@@ -1152,6 +1222,7 @@ export function ImagerPage({
                 active={active}
                 model={choice.model}
                 onTargetName={setReaderName}
+                onSwitchPlatform={onSwitchPlatform}
                 onSingleFlash={onSingleFlash}
                 step={step}
                 onStep={(n) => {
@@ -1164,7 +1235,7 @@ export function ImagerPage({
                 busy={busy}
               />
             )}
-            {step <= 3 && !platformOnly && !cardReader && board && (
+            {(step <= 3 || preparing) && !platformOnly && !cardReader && board && (
               <V2SystemPicker
                 hidden={step !== 2}
                 memoryScope={JSON.stringify([
@@ -1300,10 +1371,11 @@ export function ImagerPage({
                     </>
                   )
                 }
-                reviewTarget={target}
+                reviewTarget={selected}
                 saveRecipe={
                   !taskId &&
                   target &&
+                  filesReady &&
                   !confirmBlocker && (
                     <SaveRecipe
                       saveLabel={selection?.route === 'rk-emmc' ? '保存整盘擦除配置' : undefined}
@@ -1377,9 +1449,11 @@ export function ImagerPage({
                 task={taskId ? task : undefined}
                 busy={!!busy}
                 confirmBlocker={confirmBlocker}
-                onStart={(confirmed) => void run('复核并提交', () => startFlash(confirmed))}
+                preparation={preparing ? busy : undefined}
+                onStart={confirmFlash}
                 onBack={() => back(2)}
-                onRetry={retry}
+                onRetry={() => selectStage(4)}
+                onSwitchPlatform={onSwitchPlatform}
                 onOpenRecords={onOpenRecords}
               />
             )}

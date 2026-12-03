@@ -7,12 +7,18 @@
 pub fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         crate::station::station_state,
+        crate::station::online::station_online_ports,
         crate::station::station_recent_single_ports,
         crate::station::station_activity,
         crate::station::station_recipe,
         crate::station::station_scan,
         crate::station::station_port,
         crate::station::station_port_enabled,
+        crate::station::serial_binding::station_bind_serial,
+        crate::station::power::station_set_power_control,
+        crate::station::power::station_power_controllers,
+        crate::station::power::station_bind_power,
+        crate::station::power::station_power,
         crate::station::station_forget,
         crate::station::maintenance::station_clear_user_data,
         crate::station::maintenance::station_set_history_cleanup,

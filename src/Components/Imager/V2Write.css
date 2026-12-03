@@ -413,16 +413,6 @@
   grid-template-columns: minmax(102px, 25%) minmax(0, 1fr);
   padding-block: 5px;
 }
-.v2w-reset-reminder {
-  margin-inline-end: auto;
-  padding: 2px 0;
-  border: 0;
-  background: transparent;
-  color: var(--vw-blue);
-}
-.v2w-reset-reminder:hover:enabled {
-  text-decoration: underline;
-}
 .v2w-write-reminder {
   position: fixed;
   inset: 0;
@@ -476,15 +466,19 @@
 .v2w-write-reminder p {
   overflow-wrap: anywhere;
 }
-.v2w-reminder-choice {
+.v2w-reminder-choice,
+.v2w-scope-choice {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 14px 0;
   cursor: pointer;
   color: var(--vw-muted);
 }
-.v2w-reminder-choice input {
+.v2w-reminder-choice {
+  margin: 14px 0;
+}
+.v2w-reminder-choice input,
+.v2w-scope-choice input {
   width: 16px;
   height: 16px;
   margin: 0;
@@ -551,8 +545,16 @@
   padding-top: 12px;
   border-top: 1px solid var(--vw-line);
 }
-.v2w-confirm-actions > button.v2w-button {
-  min-inline-size: 124px;
+.v2w-confirm-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(124px, 1fr));
+  gap: 4px 10px;
+}
+.v2w-scope-choice {
+  grid-column: 1 / -1;
+  justify-self: end;
+  min-height: 24px;
+  font-size: 13px;
 }
 
 .v2w-stages {

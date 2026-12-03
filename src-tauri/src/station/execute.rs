@@ -551,6 +551,8 @@ mod tests {
                 name.into(),
                 Port {
                     physical: name.into(),
+                    serial: None,
+                    power: None,
                     routes: BTreeMap::from([
                         ("T113".into(), name.into()),
                         ("V861".into(), name.into()),

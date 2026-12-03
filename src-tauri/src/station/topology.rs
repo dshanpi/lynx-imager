@@ -1,21 +1,24 @@
 use std::collections::BTreeSet;
 
+#[cfg(not(windows))]
+fn bus_path(d: &rusb::Device<rusb::GlobalContext>) -> Option<String> {
+    let ports = d.port_numbers().ok()?;
+    let chain = ports
+        .iter()
+        .map(u8::to_string)
+        .collect::<Vec<_>>()
+        .join(".");
+    (!chain.is_empty()).then(|| format!("{}:{chain}", d.bus_number()))
+}
+
 // Count connected USB endpoints independently of their current flashing protocol.
 pub(super) fn present() -> Result<BTreeSet<String>, String> {
     let mut paths = BTreeSet::new();
     #[cfg(not(windows))]
     for d in rusb::devices().map_err(super::err)?.iter() {
-        if let Ok(ports) = d.port_numbers() {
-            if ports.is_empty() {
-                continue;
-            }
-            let chain = ports
-                .iter()
-                .map(u8::to_string)
-                .collect::<Vec<_>>()
-                .join(".");
-            paths.insert(format!("{}:{chain}", d.bus_number()));
-            paths.insert(format!("location:libusb:{}:{chain}", d.bus_number()));
+        if let Some(path) = bus_path(&d) {
+            paths.insert(format!("location:libusb:{path}"));
+            paths.insert(path);
         }
     }
     #[cfg(windows)]
@@ -33,6 +36,18 @@ fn windows_locations(paths: &mut BTreeSet<String>) -> Result<(), String> {
 #[cfg(windows)]
 fn inventory(serial: Option<&str>) -> Result<BTreeSet<(String, String)>, String> {
     let mut inventory = BTreeSet::new();
+    visit_windows(serial, false, |hw, paths, _| {
+        inventory.extend(paths.into_iter().map(|p| (hw.to_owned(), p)));
+    })?;
+    Ok(inventory)
+}
+
+#[cfg(windows)]
+fn visit_windows(
+    serial: Option<&str>,
+    check_storage: bool,
+    mut visit: impl FnMut(&str, Vec<String>, bool),
+) -> Result<(), String> {
     use windows::{
         core::{w, HRESULT},
         Win32::{Devices::DeviceAndDriverInstallation::*, Foundation::ERROR_NO_MORE_ITEMS},
@@ -124,15 +139,94 @@ fn inventory(serial: Option<&str>) -> Result<BTreeSet<(String, String)>, String>
                 .chunks_exact(2)
                 .map(|p| u16::from_le_bytes([p[0], p[1]]))
                 .collect::<Vec<_>>();
+            let mut paths = Vec::new();
             for path in words.split(|c| *c == 0).filter(|p| !p.is_empty()) {
                 let path = String::from_utf16_lossy(path).to_ascii_lowercase();
                 if path.ends_with(')') && path.contains("#usb(") && !path.contains("#usbmi(") {
-                    inventory.insert((hw.clone(), format!("location:{path}")));
+                    paths.push(format!("location:{path}"));
                 }
+            }
+            if !paths.is_empty() {
+                let storage = check_storage
+                    && unsafe {
+                        SetupDiGetDeviceRegistryPropertyW(
+                            set.0,
+                            &data,
+                            SPDRP_COMPATIBLEIDS,
+                            None,
+                            Some(&mut buffer),
+                            Some(&mut size),
+                        )
+                    }
+                    .is_ok()
+                    && {
+                        let ids: Vec<_> = buffer[..size as usize]
+                            .chunks_exact(2)
+                            .map(|p| u16::from_le_bytes([p[0], p[1]]))
+                            .collect();
+                        String::from_utf16_lossy(&ids)
+                            .to_ascii_lowercase()
+                            .contains("usb\\class_08")
+                    };
+                visit(&hw, paths, storage);
             }
         }
     }
-    Ok(inventory)
+    Ok(())
+}
+
+pub(super) struct DetectedPort {
+    pub locations: Vec<String>,
+    pub vendor: &'static str,
+}
+
+// Only inspect OS enumeration metadata. Background status must never claim a USB interface.
+pub(super) fn detected_ports(check_storage: bool) -> Result<Vec<DetectedPort>, String> {
+    use crate::imager_drivers::download_vendor;
+    let mut ports = Vec::new();
+    #[cfg(windows)]
+    visit_windows(None, check_storage, |hw, locations, storage| {
+        let Some((vid, pid)) = hw
+            .strip_prefix("usb\\vid_")
+            .and_then(|s| s.split_once("&pid_"))
+        else {
+            return;
+        };
+        if hw.contains("&mi_") {
+            return;
+        }
+        let Some(pid) = pid.get(..4) else {
+            return;
+        };
+        if let Some(vendor) = download_vendor(&format!("{vid}:{pid}")).or(storage.then_some("card"))
+        {
+            ports.push(DetectedPort { locations, vendor });
+        }
+    })?;
+    #[cfg(not(windows))]
+    for d in rusb::devices().map_err(super::err)?.iter() {
+        let (Ok(desc), Some(path)) = (d.device_descriptor(), bus_path(&d)) else {
+            continue;
+        };
+        let id = format!("{:04x}:{:04x}", desc.vendor_id(), desc.product_id());
+        let vendor = download_vendor(&id).or_else(|| {
+            (check_storage
+                && (desc.class_code() == 8
+                    || d.config_descriptor(0).is_ok_and(|config| {
+                        config
+                            .interfaces()
+                            .any(|i| i.descriptors().any(|alt| alt.class_code() == 8))
+                    })))
+            .then_some("card")
+        });
+        if let Some(vendor) = vendor {
+            ports.push(DetectedPort {
+                locations: vec![format!("location:libusb:{path}"), path],
+                vendor,
+            });
+        }
+    }
+    Ok(ports)
 }
 
 pub(super) struct Resolver {

@@ -1,5 +1,6 @@
 import { watchUsbDevices } from './watchUsbDevices';
 import { SaveRecipe } from './StationPanel';
+import { readLastFlash, writeLastFlash } from './imagerHistory';
 import { useEffect, useRef, useState } from 'react';
 import { LynxIcon } from '../../CoreUI';
 import './HostCardWriter.css';
@@ -19,6 +20,7 @@ interface Props {
   run: (label: string, work: () => Promise<void>) => Promise<void>;
   onPath: (path: string) => void;
   onTargetName: (name: string) => void;
+  onSwitchPlatform: () => void;
   onSingleFlash: (target: RecentSingleTarget) => void;
   busy: string;
 }
@@ -30,6 +32,7 @@ export function HostCardWriter({
   run,
   onPath,
   onTargetName,
+  onSwitchPlatform,
   onSingleFlash,
   busy,
 }: Props) {
@@ -50,7 +53,9 @@ export function HostCardWriter({
   useEffect(() => {
     let last: string | null = null;
     try {
-      last = localStorage.getItem(historyKey);
+      last =
+        readLastFlash([model, 'TF / SD', model], ['card'])?.path ??
+        localStorage.getItem(historyKey);
     } catch {
       return;
     }
@@ -74,7 +79,7 @@ export function HostCardWriter({
     return () => {
       generation.current++;
     };
-  }, [historyKey, onPath]);
+  }, [historyKey, model, onPath]);
   useEffect(() => {
     let active = true;
     const off = subscribeEvent('imager-card-progress', (p) => {
@@ -394,7 +399,10 @@ export function HostCardWriter({
             image &&
             card &&
             (finished ? (
-              <button onClick={() => onStep(3)}>选择另一张卡</button>
+              <>
+                <button onClick={() => onStep(3)}>选择另一张卡</button>
+                <button onClick={onSwitchPlatform}>切换芯片平台</button>
+              </>
             ) : writeError ? (
               <button className="v2-primary" onClick={() => onStep(3)}>
                 重新检测存储卡
@@ -409,6 +417,11 @@ export function HostCardWriter({
                     setWriteError('');
                     try {
                       await invokeCommand('imager_card_write', { card, image, model });
+                      writeLastFlash([model, 'TF / SD', model], {
+                        route: 'card',
+                        path: image.path,
+                        loaderPath: '',
+                      });
                       setFinished(true);
                       onSingleFlash({
                         name: card.name,

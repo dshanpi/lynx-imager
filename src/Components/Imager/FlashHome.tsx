@@ -1,9 +1,11 @@
 import { AnimatePresence } from 'framer-motion';
+import { useEffect, useRef } from 'react';
 import { LynxIcon } from '../../CoreUI';
 import { platformId, type FlashPlatform, type SavedPlatforms } from './imagerHistory';
 import { ProductCatalog } from './ProductCatalog';
 import { SavedPlatformActions } from './SavedPlatformActions';
 import { SavedPlatformRow } from './SavedPlatformRow';
+import { attachVelocityLean } from './velocityLean';
 import './FlashHome.css';
 
 type Props = {
@@ -30,6 +32,13 @@ export function FlashHome({
   onOpenMcp,
 }: Props) {
   const { items } = platforms;
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const list = listRef.current;
+    if (viewport && list) return attachVelocityLean(viewport, list);
+  }, []);
   return (
     <section className="station-panel flash-home" aria-label="烧录工作台">
       <div className="flash-home-main">
@@ -73,26 +82,30 @@ export function FlashHome({
             </section>
           </div>
           <section className="home-method saved-platforms" aria-labelledby="saved-platforms-title">
-            <div className="method-heading">
+            <div className="method-heading saved-platform-heading">
               <h2 id="saved-platforms-title">
                 <LynxIcon name="save" size={20} />
-                烧录平台配置
+                已保存的烧录配置
               </h2>
-              <small role="status">已保存 {items.length} 条</small>
+              <small role="status">{items.length} 条</small>
             </div>
-            <ul className="saved-platform-list" aria-label="已保存的烧录平台">
-              <AnimatePresence initial={false}>
-                {items.map((platform) => (
-                  <SavedPlatformRow
-                    key={platformId(platform)}
-                    platform={platform}
-                    wizardBusy={wizardBusy}
-                    onOpen={() => onOpenPlatform(platform)}
-                    onRemove={() => onRemovePlatforms([platformId(platform)])}
-                  />
-                ))}
-              </AnimatePresence>
-            </ul>
+            <div className="saved-platform-list" ref={viewportRef}>
+              <div className="saved-platform-clip">
+                <ul ref={listRef} aria-label="已保存的烧录平台">
+                  <AnimatePresence initial={false}>
+                    {items.map((platform) => (
+                      <SavedPlatformRow
+                        key={platformId(platform)}
+                        platform={platform}
+                        wizardBusy={wizardBusy}
+                        onOpen={() => onOpenPlatform(platform)}
+                        onRemove={() => onRemovePlatforms([platformId(platform)])}
+                      />
+                    ))}
+                  </AnimatePresence>
+                </ul>
+              </div>
+            </div>
             {items.length === 0 && (
               <p className="saved-platform-note">
                 保存芯片、板型和目标介质，下次直接进入镜像选择。

@@ -54,6 +54,13 @@ struct Scan {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PortPower {
+    port: String,
+    action: power::Action,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum BootPlatform {
     Rockchip,
@@ -107,23 +114,25 @@ impl FlashMcp {
 
     #[tool(
         name = "lynx_ports",
-        description = "List saved port names, selected products, granted operations and available product routes."
+        description = "Look up each board's configured model, USB flash port, debug serial port and LYNX Power relay. serial and power are null when unbound. lynx_power requires powerControlEnabled and the individual power.agentControl grant. Power bindings do not measure board supply voltage."
     )]
     async fn ports(&self) -> Result<String, String> {
-        let s = lock(&self.app)?;
-        let ports = s
-            .config
-            .ports
-            .iter()
-            .map(|(name, p)| {
-                (
-                    name,
-                    json!({"physical":p.physical,"routes":p.routes,"selected":p.selected,
-                "enabled":p.enabled,"agentFlash":p.agent_flash,"agentBind":p.agent_bind}),
-                )
-            })
-            .collect::<BTreeMap<_, _>>();
-        Ok(json!({"ports":ports,"busy":s.busy,"batch":s.batch,"products":s.config.recipes.values().map(|r|json!({"name":r.name,"model":r.model,"medium":r.medium,"backend":r.kind})).collect::<Vec<_>>()}).to_string())
+        let app = self.app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let has_serial = lock(&app)?
+                .config
+                .ports
+                .values()
+                .any(|p| p.serial.is_some());
+            let available = if has_serial {
+                crate::serial::commands::serial_list_ports(app.clone()).ok()
+            } else {
+                None
+            };
+            Ok(port_listing(&*lock(&app)?, available.as_deref()).to_string())
+        })
+        .await
+        .map_err(err)?
     }
     #[tool(
         name = "lynx_detect",
@@ -144,6 +153,22 @@ impl FlashMcp {
             json!({"binding":binding,"matches":found.iter().filter(|v|v.key==binding && v.physical==physical).count()})
                 .to_string(),
         )
+    }
+    #[tool(
+        name = "lynx_power",
+        description = "Switch the named port's locally bound LYNX Power relay on or off. Requires this enabled port's separate power grant. Success acknowledges the GPIO command. Look up the port with lynx_ports first.",
+        annotations(read_only_hint = false, destructive_hint = true)
+    )]
+    async fn power(&self, Parameters(req): Parameters<PortPower>) -> Result<String, String> {
+        power::operate(
+            self.app.clone(),
+            req.port.clone(),
+            req.action,
+            None,
+            Some(self.lifetime.clone()),
+        )
+        .await?;
+        Ok(json!({"port":req.port, "commanded":req.action}).to_string())
     }
     #[tool(
         name = "lynx_bind",
@@ -200,6 +225,22 @@ fn now_seconds() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+pub(super) fn port_listing(
+    s: &Inner,
+    available: Option<&[crate::serial::commands::SerialPortInfo]>,
+) -> Value {
+    let ports = s.config.ports.iter().map(|(name, p)| {
+        (name, json!({
+            "model": s.config.recipes.get(&p.selected).map(|r| &r.model),
+            "physical": p.physical, "routes": p.routes, "selected": p.selected,
+            "enabled": p.enabled, "agentFlash": p.agent_flash, "agentBind": p.agent_bind,
+            "power": p.power,
+            "serial": p.serial.as_ref().map(|serial| serial_binding::report(serial, available))
+        }))
+    }).collect::<BTreeMap<_, _>>();
+    json!({"ports":ports,"powerControlEnabled":s.config.power_control_enabled,"busy":s.busy,"batch":s.batch,"products":s.config.recipes.values().map(|r|json!({"name":r.name,"model":r.model,"medium":r.medium,"backend":r.kind})).collect::<Vec<_>>()})
 }
 
 #[tool_handler(router=self.tool_router)]

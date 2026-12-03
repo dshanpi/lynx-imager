@@ -49,8 +49,8 @@ const reviewedFocusCounts = new Map([
   ['src/CoreUI/dialogKeys.ts', 1],
   ['src/Components/Imager/imagerAIControls.tsx', 1],
   // The review and its confirmation dialog focus their heading and Cancel button.
-  // Back and Restore Reminder return focus to the corresponding action.
-  ['src/Components/Imager/V2Write.tsx', 4],
+  // Back returns focus to the image selection step.
+  ['src/Components/Imager/V2Write.tsx', 3],
   // Choosing a chip or pressing Escape returns focus to the batch picker.
   ['src/Components/Imager/BatchChipPicker.tsx', 2],
   // Keyboard navigation between the catalog and its detail view restores focus.

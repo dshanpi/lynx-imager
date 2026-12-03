@@ -123,7 +123,16 @@ export function vendorGate(
   if (inspection.blockers.length) return inspection.blockers[0];
   if (s.route === 'st-dfuse' && inspection.alternates.length !== 1)
     return '当前基础流程仅支持写入一个明确的 DFU Alternate';
-  if (purpose === 'files') return '';
+  return purpose === 'files' ? '' : vendorTargetGate(s, inspection, usb, profile, targetMedium);
+}
+
+export function vendorTargetGate(
+  s: VendorSelection,
+  inspection: VendorInspection | null | undefined,
+  usb?: WorkbenchFlasherDevice | null,
+  profile?: WorkbenchDevice | null,
+  targetMedium?: string
+): string {
   if (!usb) return '请连接并选择本次操作的 USB 目标';
   if (
     s.route.startsWith('rk-') &&
@@ -173,7 +182,7 @@ export function vendorGate(
       usb.dfuAlternates?.filter((a) => a.number === Number(s.alt)).length !== 1
     )
       return '请从这次设备枚举的 Alternate 中选择唯一目标';
-    if (s.route === 'st-dfuse' && !inspection.alternates.includes(Number(s.alt)))
+    if (s.route === 'st-dfuse' && inspection && !inspection.alternates.includes(Number(s.alt)))
       return '所选 Alternate 与容器内目标不一致';
     if (s.route === 'st-raw' && !/^0x[\da-f]{1,8}$/i.test(s.address.trim()))
       return '请按板卡文档填写 32 位十六进制目的地址';
