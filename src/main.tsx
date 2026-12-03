@@ -39,6 +39,7 @@ import './Themes/FlatUI.css';
 import './Themes/LynxLightPages.css';
 import i18n from './i18n';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { BaseDirectory, exists, remove } from '@tauri-apps/plugin-fs';
 import { scheduleAutomaticUpdateCheck } from './Services/AutoUpdater';
 import { installDiagnosticReporter } from './Services/DiagnosticReporter';
 import { invokeCommand } from './Platform/IPC';
@@ -582,9 +583,11 @@ interface InitialSettings {
   themeIdDark: string;
   /** Light theme identifier */
   themeIdLight: string;
-  firstLaunch?: AppSettings;
+  firstLaunch?: { settings: AppSettings; pendingInstall: boolean };
 }
 
+const firstUseMarker = 'first-use.pending';
+const markerOptions = { baseDir: BaseDirectory.AppConfig };
 const FALLBACK_INITIAL_SETTINGS: InitialSettings = {
   themeMode: 'light',
   themeIdDark: 'lynx-dark',
@@ -600,27 +603,38 @@ const FALLBACK_INITIAL_SETTINGS: InitialSettings = {
  */
 const App: React.FC = () => {
   const [initialSettings, setInitialSettings] = useState<InitialSettings | null>(null);
-  const settingsRequest = useRef<Promise<AppSettings> | null>(null);
+  const [startupDelayed, setStartupDelayed] = useState(false);
+  const settingsRequest = useRef<Promise<[AppSettings, boolean]> | null>(null);
 
   useEffect(() => {
     let active = true;
     const fallbackTimer = window.setTimeout(() => {
-      if (active) setInitialSettings((current) => current ?? FALLBACK_INITIAL_SETTINGS);
-    }, 1500);
+      if (active) setStartupDelayed(true);
+    }, 5000);
 
     void showAppWindow().catch((error) =>
       console.error('Failed to show application window:', error)
     );
-    settingsRequest.current ??= loadSettings();
+    settingsRequest.current ??= Promise.all([
+      loadSettings(),
+      exists(firstUseMarker, markerOptions).catch((error) => {
+        console.error('Failed to check installation welcome marker:', error);
+        return false;
+      }),
+    ]);
     void settingsRequest.current
-      .then((settings) => {
+      .then(([settings, pendingInstall]) => {
         if (!active) return;
-        setInitialSettings((current) => ({
-          themeMode: settings.themeMode || FALLBACK_INITIAL_SETTINGS.themeMode,
-          themeIdDark: settings.themeIdDark || FALLBACK_INITIAL_SETTINGS.themeIdDark,
-          themeIdLight: settings.themeIdLight || FALLBACK_INITIAL_SETTINGS.themeIdLight,
-          firstLaunch: !current && !settings.firstLaunchComplete ? settings : undefined,
-        }));
+        setInitialSettings((current) =>
+          current ?? {
+            themeMode: settings.themeMode || FALLBACK_INITIAL_SETTINGS.themeMode,
+            themeIdDark: settings.themeIdDark || FALLBACK_INITIAL_SETTINGS.themeIdDark,
+            themeIdLight: settings.themeIdLight || FALLBACK_INITIAL_SETTINGS.themeIdLight,
+            firstLaunch: pendingInstall || !settings.firstLaunchComplete
+              ? { settings, pendingInstall }
+              : undefined,
+          }
+        );
       })
       .catch((error) => {
         console.error('Failed to initialize application settings:', error);
@@ -640,15 +654,23 @@ const App: React.FC = () => {
         <div className="app-startup-mark">LYNX</div>
         <div className="app-startup-spinner" aria-hidden="true" />
         <p>正在加载工作台…</p>
+        {startupDelayed && (
+          <button type="button" onClick={() => setInitialSettings(FALLBACK_INITIAL_SETTINGS)}>
+            直接进入工作台
+          </button>
+        )}
       </div>
     );
   }
 
   const { firstLaunch } = initialSettings;
-  function finishFirstLaunch(settings: AppSettings) {
-    void saveSettings({ ...settings, firstLaunchComplete: true }).catch((error) =>
-      console.error('Failed to save first-launch completion:', error)
-    );
+  async function finishFirstLaunch() {
+    if (!firstLaunch) return;
+    const { settings, pendingInstall } = firstLaunch;
+    if (!settings.firstLaunchComplete) {
+      await saveSettings({ ...settings, firstLaunchComplete: true });
+    }
+    if (pendingInstall) await remove(firstUseMarker, markerOptions);
     setInitialSettings((current) => (current ? { ...current, firstLaunch: undefined } : current));
   }
 
@@ -660,7 +682,7 @@ const App: React.FC = () => {
       initialThemeIdLight={initialSettings.themeIdLight}
     >
       {firstLaunch ? (
-        <FirstLaunchIntro onContinue={() => finishFirstLaunch(firstLaunch)} />
+        <FirstLaunchIntro onContinue={finishFirstLaunch} />
       ) : (
         <AppContent />
       )}

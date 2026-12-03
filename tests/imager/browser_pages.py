@@ -28,7 +28,27 @@ def test_first_launch(page, results):
     page.reload()
     expect(home).to_be_visible()
     expect(title).to_have_count(0)
+    page.evaluate("""() => {
+        localStorage.qaFirstUsePending = '1';
+        localStorage.qaDelaySettings = '2000';
+        const settings = JSON.parse(localStorage.qaSettings);
+        delete settings.firstLaunchComplete;
+        localStorage.qaSettings = JSON.stringify({...settings, lastImagePath:'kept.img'});
+    }""")
+    page.reload()
+    expect(title).to_be_visible()
+    expect(home).to_have_count(0)
+    page.evaluate('delete localStorage.qaDelaySettings')
+    page.reload()
+    expect(start).to_be_visible()
+    start.click()
+    expect(home).to_be_visible()
+    assert page.evaluate("!localStorage.qaFirstUsePending && JSON.parse(localStorage.qaSettings).lastImagePath === 'kept.img'")
+    page.reload()
+    expect(home).to_be_visible()
+    expect(title).to_have_count(0)
     results.append('首次启动欢迎页：关闭或刷新前保留引导，开始使用后下次直接进入工作台')
+    results.append('重装后保留旧设置也显示欢迎页，慢读取不跳过，确认后再次启动直接进入工作台')
 
 
 def test_settings_help(page, results):

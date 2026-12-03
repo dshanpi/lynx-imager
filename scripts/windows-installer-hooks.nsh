@@ -97,5 +97,15 @@ Var LynxRemovePrevious
         !insertmacro SetShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
       ${EndIf}
     ${EndIf}
+    ; Each completed install gets its own introduction, even when the user
+    ; keeps the settings from their previous installation.
+    ClearErrors
+    CreateDirectory "$APPDATA\${BUNDLEID}"
+    FileOpen $0 "$APPDATA\${BUNDLEID}\first-use.pending" a
+    ${If} ${Errors}
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+    FileClose $0
   !endif
 !macroend

@@ -6,12 +6,24 @@ import { FirstLaunchAscii } from './FirstLaunchAscii';
 import { useCustomWindow, WindowControls } from './WindowControls';
 import './FirstLaunchIntro.css';
 
-export function FirstLaunchIntro({ onContinue }: { onContinue: () => void }) {
+export function FirstLaunchIntro({ onContinue }: { onContinue: () => Promise<void> }) {
   const reducedMotion = useReducedMotion() === true;
   const startButton = useRef<HTMLButtonElement>(null);
   const artwork = useRef<HTMLDivElement>(null);
   const appWindow = useCustomWindow();
   const [windowError, setWindowError] = useState('');
+  const [starting, setStarting] = useState(false);
+
+  async function start() {
+    setStarting(true);
+    try {
+      await onContinue();
+    } catch (error) {
+      console.error('Failed to complete first use:', error);
+      setWindowError('未能保存首次使用状态，请重试。');
+      setStarting(false);
+    }
+  }
 
   // Motion Prompt #1-107 · MIT License (c) 2026 Hannah · https://kittenjam-motion-library.vercel.app/
   useEffect(() => {
@@ -67,7 +79,8 @@ export function FirstLaunchIntro({ onContinue }: { onContinue: () => void }) {
             className="first-launch-start"
             data-testid="first-launch-start"
             ref={startButton}
-            onClick={onContinue}
+            disabled={starting}
+            onClick={() => void start()}
           >
             开始使用 <LynxIcon name="chevron-right" size={16} />
           </button>

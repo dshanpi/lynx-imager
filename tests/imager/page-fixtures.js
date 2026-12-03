@@ -267,7 +267,11 @@ mockIPC(
         if (qa.updateError) throw Error('QA update offline');
         return qa.update || null;
       case 'plugin:fs|exists':
+        if (args.path === 'first-use.pending') return localStorage.qaFirstUsePending === '1';
         return !args.path.endsWith('settings.json') || localStorage.qaSettings != null;
+      case 'plugin:fs|remove':
+        if (args.path === 'first-use.pending') delete localStorage.qaFirstUsePending;
+        return;
       case 'plugin:fs|write_text_file':
         if (qa.exportPending) {
           qa.exported = JSON.parse(new TextDecoder().decode(args));
@@ -282,6 +286,9 @@ mockIPC(
         localStorage.qaSettings = new TextDecoder().decode(args);
         return;
       case 'plugin:fs|read_text_file':
+        if (localStorage.qaDelaySettings) {
+          await new Promise(resolve => setTimeout(resolve, Number(localStorage.qaDelaySettings)));
+        }
         return Array.from(new TextEncoder().encode(localStorage.qaSettings));
       case 'serial_list_ports':
         return qa.serialPorts ?? [];
