@@ -104,9 +104,58 @@
   cursor: default;
 }
 
+.maintenance-list {
+  font-family: var(--font-ui, 'Microsoft YaHei UI', system-ui, sans-serif);
+}
+
+.maintenance-label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.maintenance-label strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.maintenance-label small {
+  color: var(--color-muted, var(--color-subtext0));
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.studio-settings .maintenance-list .settings-item + .settings-item {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.maintenance-list :is(button, input) {
+  font-family: inherit;
+}
+
 .settings-maintenance .settings-btn {
   flex-shrink: 0;
   border: 1px solid var(--color-border);
+}
+
+.cleanup-schedule,
+.cleanup-schedule-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-maintenance .cleanup-schedule-controls input[type='text'] {
+  width: 6rem;
+  min-width: 0;
+}
+
+.cleanup-schedule > [role='alert'] {
+  flex-basis: 100%;
+  color: var(--color-error);
 }
 
 .studio-settings .settings-rail .rail-pair {

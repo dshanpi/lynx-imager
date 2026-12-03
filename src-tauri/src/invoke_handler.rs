@@ -15,6 +15,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         crate::station::station_port_enabled,
         crate::station::station_forget,
         crate::station::maintenance::station_clear_user_data,
+        crate::station::maintenance::station_set_history_cleanup,
+        crate::station::maintenance::station_run_due_history_cleanup,
         crate::station::station_jobs,
         crate::station::execute::station_flash,
         crate::station::batch::station_batch_start,

@@ -1,7 +1,7 @@
 use super::{activity_changed, err, lock, Config, Inner};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
-use serde::Deserialize;
-use std::path::Path;
+use serde::{Deserialize, Serialize};
+use std::{num::NonZeroU64, path::Path};
 use tauri::{AppHandle, Manager};
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -10,6 +10,100 @@ pub enum ClearScope {
     History,
     Ports,
     All,
+}
+
+const DAY_MS: i64 = 86_400_000;
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(super) struct HistoryCleanup {
+    pub(super) days: NonZeroU64,
+    since_ms: i64,
+}
+
+impl HistoryCleanup {
+    fn due(self, now: i64) -> bool {
+        let elapsed_days = now.saturating_sub(self.since_ms).max(0) / DAY_MS;
+        elapsed_days as u64 >= self.days.get()
+    }
+}
+
+fn set_schedule(station: &mut Inner, days: Option<NonZeroU64>, now: i64) -> Result<(), String> {
+    if station.config.history_cleanup.map(|s| s.days) == days {
+        return Ok(());
+    }
+    let mut config = station.config.clone();
+    config.history_cleanup = days.map(|days| HistoryCleanup {
+        days,
+        since_ms: now,
+    });
+    station.save(config)
+}
+
+#[tauri::command]
+pub fn station_set_history_cleanup(app: AppHandle, days: Option<NonZeroU64>) -> Result<(), String> {
+    set_schedule(
+        &mut *lock(&app)?,
+        days,
+        chrono::Utc::now().timestamp_millis(),
+    )
+}
+
+// The webview checks on launch, resume, and while open. The committed timestamp
+// also lets it reconcile its local history after an interrupted or missed reply.
+#[tauri::command]
+pub async fn station_run_due_history_cleanup(app: AppHandle) -> Result<Option<i64>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let now = chrono::Utc::now().timestamp_millis();
+        let last = {
+            let station = lock(&app)?;
+            let last = station.config.last_history_cleanup_ms;
+            if !station.config.history_cleanup.is_some_and(|s| s.due(now))
+                || !station.config.single_ports_migrated
+                || !station.busy.is_empty()
+                || station.batch.is_some()
+            {
+                return Ok(last);
+            }
+            last
+        };
+        if crate::hardware_safety::ensure_idle(&app, "定期清理烧录记录").is_err() {
+            return Ok(last);
+        }
+        let safety = app.state::<crate::hardware_safety::HardwareSafetyState>();
+        let Ok(_guard) = safety.try_begin("设置", "定期清理烧录记录", "烧录工作台")
+        else {
+            return Ok(last);
+        };
+        let workbench = app
+            .path()
+            .app_data_dir()
+            .map_err(err)?
+            .join("workbench.sqlite");
+        let mut station = lock(&app)?;
+        // The interval or active batch may have changed while acquiring the guard.
+        if run_due_cleanup(&mut station, &workbench, now)? {
+            activity_changed(&app);
+        }
+        Ok(station.config.last_history_cleanup_ms)
+    })
+    .await
+    .map_err(err)?
+}
+
+fn run_due_cleanup(station: &mut Inner, workbench: &Path, now: i64) -> Result<bool, String> {
+    let Some(mut schedule) = station.config.history_cleanup.filter(|s| s.due(now)) else {
+        return Ok(false);
+    };
+    if !station.busy.is_empty() || station.batch.is_some() || !station.config.single_ports_migrated
+    {
+        return Ok(false);
+    }
+    let mut config = station.config.clone();
+    schedule.since_ms = now;
+    config.history_cleanup = Some(schedule);
+    config.last_history_cleanup_ms = Some(now);
+    clear_history(station, workbench, config, true)?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -52,6 +146,18 @@ fn clear_data(station: &mut Inner, workbench: &Path, scope: ClearScope) -> Resul
         config.batch_capacity = None;
     }
 
+    clear_history(station, workbench, config, false)?;
+    station.last_client = None;
+    station.last_rejection = None;
+    Ok(())
+}
+
+fn clear_history(
+    station: &mut Inner,
+    workbench: &Path,
+    config: Config,
+    flash_only: bool,
+) -> Result<(), String> {
     // A dedicated connection keeps ATTACH local to this operation. Hold the station
     // lock until both journals and the in-memory port grants reflect the commit.
     let path = station.db.path().ok_or("找不到烧录数据库")?;
@@ -76,15 +182,26 @@ fn clear_data(station: &mut Inner, workbench: &Path, scope: ClearScope) -> Resul
     if active {
         return Err("请等待当前任务结束后再清理记录。".into());
     }
+    tx.execute_batch("CREATE TEMP TABLE cleared_tasks(task_id TEXT PRIMARY KEY)")
+        .map_err(err)?;
+    tx.execute(
+        "INSERT INTO cleared_tasks SELECT task_id FROM wb.task_history
+         WHERE NOT ?1 OR kind IN ('flash','workflow') OR task_id IN (SELECT native FROM jobs WHERE native IS NOT NULL)",
+        [flash_only],
+    ).map_err(err)?;
+    tx.execute(
+        "DELETE FROM wb.workflow_steps WHERE NOT ?1 OR task_id IN cleared_tasks",
+        [flash_only],
+    )
+    .map_err(err)?;
     tx.execute_batch(
         "DELETE FROM progress;
          DELETE FROM jobs;
-         DELETE FROM wb.workflow_steps;
-         DELETE FROM wb.controller_actions WHERE task_id IN (SELECT task_id FROM wb.task_history);
+         DELETE FROM wb.controller_actions WHERE task_id IN cleared_tasks;
          DELETE FROM wb.firmware_records WHERE kind IN ('flash_context','acceptance');
          UPDATE wb.firmware_records SET payload=json_set(payload,'$.taskIds',json('[]'))
              WHERE kind='candidate' AND json_array_length(payload,'$.taskIds')>0;
-         DELETE FROM wb.task_history;",
+         DELETE FROM wb.task_history WHERE task_id IN cleared_tasks;",
     )
     .map_err(err)?;
     tx.execute(
@@ -94,8 +211,6 @@ fn clear_data(station: &mut Inner, workbench: &Path, scope: ClearScope) -> Resul
     .map_err(err)?;
     tx.commit().map_err(err)?;
     station.config = config;
-    station.last_client = None;
-    station.last_rejection = None;
     Ok(())
 }
 
@@ -160,6 +275,80 @@ mod tests {
                 assert_eq!(count, i64::from(scope == ClearScope::Ports));
             }
         }
+    }
+
+    #[test]
+    fn schedule_waits_for_the_saved_interval_and_only_clears_flash_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let wb_path = dir.path().join("workbench.sqlite");
+        let wb = WorkbenchState::open(&wb_path).unwrap();
+        let db = wb.db.lock().unwrap();
+        db.execute_batch("INSERT INTO task_history(task_id,kind,status,started_at)
+            VALUES ('flash-1','flash','success',1),('flow','workflow','failed',1),('build','build','success',1);
+            INSERT INTO workflow_steps(task_id,step_name,status,started_at)
+            VALUES('flow','flash','failed',1),('build','compile','success',1);").unwrap();
+        let path = dir.path().join("station.sqlite");
+        let station = Station::open(&path).unwrap();
+        let days = NonZeroU64::new(13);
+        let first = DAY_MS;
+        let due = first + 13 * DAY_MS;
+        {
+            let mut s = station.0.lock().unwrap();
+            s.config.single_ports_migrated = true;
+            s.config.ports.insert(
+                "USB".into(),
+                Port {
+                    agent_flash: true,
+                    ..Default::default()
+                },
+            );
+            let recipe =
+                serde_json::from_value(json!({"name":"board","model":"RK3576","medium":"eMMC",
+                "kind":"openrockcli","image":"board.img","options":{"loaderPath":"loader.bin"}}))
+                .unwrap();
+            s.config.recipes.insert("board".into(), recipe);
+            assert!(!run_due_cleanup(&mut s, &wb_path, due).unwrap());
+            set_schedule(&mut s, days, first).unwrap();
+            set_schedule(&mut s, days, due - 2).unwrap();
+            assert!(!run_due_cleanup(&mut s, &wb_path, due - 1).unwrap());
+        }
+        let reopened = Station::open(&path).unwrap();
+        let mut s = reopened.0.lock().unwrap();
+        s.busy.insert("USB".into());
+        assert!(!run_due_cleanup(&mut s, &wb_path, due).unwrap());
+        s.busy.clear();
+        db.execute_batch(
+            "CREATE TRIGGER fail_cleanup BEFORE DELETE ON task_history
+            BEGIN SELECT RAISE(ABORT,'test failure'); END;",
+        )
+        .unwrap();
+        assert!(run_due_cleanup(&mut s, &wb_path, due).is_err());
+        assert_eq!(s.config.last_history_cleanup_ms, None);
+        db.execute_batch("DROP TRIGGER fail_cleanup;").unwrap();
+        assert!(run_due_cleanup(&mut s, &wb_path, due).unwrap());
+        assert!(!run_due_cleanup(&mut s, &wb_path, due + 1).unwrap());
+        assert_eq!(s.config.last_history_cleanup_ms, Some(due));
+        for table in ["task_history", "workflow_steps"] {
+            let ids: String = db
+                .query_row(
+                    &format!("SELECT group_concat(task_id) FROM {table}"),
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(ids, "build");
+        }
+        assert!(s.config.ports["USB"].agent_flash);
+        assert_eq!(s.config.recipes["board"].image, "board.img");
+        assert_eq!(
+            s.config.recipes["board"].options["loaderPath"],
+            "loader.bin"
+        );
+        set_schedule(&mut s, NonZeroU64::new(1), due + 1).unwrap();
+        assert!(!run_due_cleanup(&mut s, &wb_path, due + DAY_MS).unwrap());
+        assert!(run_due_cleanup(&mut s, &wb_path, due + DAY_MS + 1).unwrap());
+        set_schedule(&mut s, None, due + DAY_MS + 2).unwrap();
+        assert!(!run_due_cleanup(&mut s, &wb_path, i64::MAX).unwrap());
     }
 
     #[test]

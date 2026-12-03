@@ -87,6 +87,23 @@ const legacyPlatformKey = 'lynx-imager.recent-platforms.v1';
 const savedPlatformKey = 'lynx-imager.saved-platforms.v1';
 const defaultCapacity = 10;
 
+// Only task evidence lives under this prefix. Image/Loader picks (including
+// SD card paths) and saved platforms are separate preferences.
+export function clearScheduledBootEvidence(clearedAtMs: number) {
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith('lynx.imager.bootEvidence.')) continue;
+    let recordedAt: unknown;
+    try {
+      recordedAt = JSON.parse(localStorage.getItem(key) ?? 'null')?.recordedAt;
+    } catch {
+      // Legacy or malformed task evidence has no usable timestamp.
+    }
+    if (typeof recordedAt !== 'number' || recordedAt * 1000 <= clearedAtMs) {
+      localStorage.removeItem(key);
+    }
+  }
+}
+
 export function clearImagerHistory(includePlatforms: boolean) {
   localStorage.removeItem(singleTargetsKey);
   localStorage.removeItem(recentKey);

@@ -11,6 +11,7 @@ import { FlashHome } from './Components/Imager/FlashHome';
 import { FirstLaunchIntro } from './Components/Imager/FirstLaunchIntro';
 import {
   clearImagerHistory,
+  clearScheduledBootEvidence,
   platformId,
   mergeSingleTargets,
   readSingleTargets,
@@ -218,6 +219,36 @@ const AppContent: React.FC = () => {
   } as React.CSSProperties;
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [stationRevision, setStationRevision] = useState(0);
+  const [historyClearedAt, setHistoryClearedAt] = useState(0);
+  useEffect(() => {
+    if (wizardBusy) return;
+    let active = true;
+    let checking = false;
+    async function checkSchedule() {
+      if (checking) return;
+      checking = true;
+      try {
+        const clearedAt = await invokeCommand('station_run_due_history_cleanup', {});
+        if (active && clearedAt && clearedAt > historyClearedAt) {
+          clearScheduledBootEvidence(clearedAt);
+          setSingleTargets((targets) => targets.filter((target) => target.finishedAt > clearedAt));
+          setHistoryClearedAt(clearedAt);
+        }
+      } catch (error) {
+        console.warn('Could not check scheduled flash history cleanup', error);
+      } finally {
+        checking = false;
+      }
+    }
+    void checkSchedule();
+    const timer = window.setInterval(checkSchedule, 60_000);
+    window.addEventListener('focus', checkSchedule);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', checkSchedule);
+    };
+  }, [wizardBusy, historyClearedAt]);
   const [hardwareBlockMessage, setHardwareBlockMessage] = useState('');
   // 当前登录用户（null 表示未登录）。登录结果经 auth-login-result 事件回传。
   const [authUser, setAuthUser] = useState<AuthUserInfo | null>(null);
@@ -507,7 +538,7 @@ const AppContent: React.FC = () => {
           <span>{activity.notice}</span>
         </div>
       )}
-      {recordsOpen && <TaskRecords onClose={() => setRecordsOpen(false)} />}
+      {recordsOpen && <TaskRecords key={historyClearedAt} onClose={() => setRecordsOpen(false)} />}
       {settingsVisible && (
         <Settings
           visible

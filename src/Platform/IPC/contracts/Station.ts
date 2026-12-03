@@ -59,6 +59,7 @@ export interface StationSnapshot {
   token: string | null;
   mcpStartupPort: number | null;
   mcpStartupError: string | null;
+  historyCleanupDays: number | null;
   lanEnabled: boolean;
   lanEndpoint: string | null;
   lanError: string | null;
@@ -101,6 +102,8 @@ export type StationClearScope = 'history' | 'ports' | 'all';
 
 export interface StationCommands {
   station_clear_user_data: IpcCommandSpec<{ scope: StationClearScope }, void>;
+  station_set_history_cleanup: IpcCommandSpec<{ days: number | null }, void>;
+  station_run_due_history_cleanup: IpcCommandSpec<Record<string, never>, number | null>;
   station_activity: IpcCommandSpec<Record<string, never>, StationActivity>;
   station_recipe: IpcCommandSpec<{ recipe: StationRecipe; createOnly?: boolean }, void>;
   station_state: IpcCommandSpec<Record<string, never>, StationSnapshot>;

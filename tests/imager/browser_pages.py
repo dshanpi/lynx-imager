@@ -57,6 +57,43 @@ def test_settings_maintenance(page, results):
         localStorage.qaSettings = JSON.stringify({...settings, themeMode:'dark', lastImagePath:'firmware.img'});
     }""", [recent, platforms])
     page.reload()
+    page.get_by_role('button', name='设置', exact=True).click()
+    page.get_by_test_id('settings-category-maintenance').click()
+    interval = page.get_by_role('textbox', name='定期清理烧录记录')
+    save_interval = page.locator('.cleanup-schedule').get_by_role('button', name='保存', exact=True)
+    expect(interval).to_be_enabled()
+    expect(interval).to_have_value('')
+    for invalid in ['0', '-1', '2.5']:
+        interval.fill(invalid)
+        expect(save_interval).to_be_disabled()
+    interval.fill('13')
+    save_interval.click()
+    expect(save_interval).to_be_disabled()
+    page.get_by_test_id('settings-close').click()
+    page.evaluate("""recent => {
+        localStorage[recent] = JSON.stringify([{boardId:'rk', boardName:'RK3576', path:'board.img', loaderPath:'loader.bin', sizeBytes:512}]);
+        localStorage['lynx-imager.single-targets.v1'] = JSON.stringify([{name:'old',kind:'card',binding:'usb',finishedAt:1}]);
+        sessionStorage.qaCleanupSince = Date.now() - 14 * 86400000;
+    }""", recent)
+    page.reload()
+    page.wait_for_function("pageFixture.historyClearedAt && JSON.parse(localStorage['lynx-imager.single-targets.v1']).length===0")
+    assert page.evaluate("""([recent,platforms]) => {
+        const image = JSON.parse(localStorage[recent])[0];
+        return image.path==='board.img' && image.loaderPath==='loader.bin'
+          && localStorage['imager.sd-image.test']==='firmware.img'
+          && JSON.parse(localStorage.qaSettings).lastImagePath==='firmware.img'
+          && JSON.parse(localStorage[platforms]).items[0].model==='RK3576'
+          && !localStorage['lynx.imager.bootEvidence.test'];
+    }""", [recent, platforms])
+    page.get_by_role('button', name='设置', exact=True).click()
+    page.get_by_test_id('settings-category-maintenance').click()
+    expect(interval).to_have_value('13')
+    interval.fill('')
+    save_interval.click()
+    page.wait_for_function("pageFixture.cleanupDays===null")
+    interval.fill('42')
+    save_interval.click()
+    page.wait_for_function("pageFixture.cleanupDays===42")
     page.evaluate("""() => {
         pageFixture.stationPorts = {usb:{enabled:true, agentFlash:true, routes:{}}};
         pageFixture.stationRecipes = {board:{name:'board'}};
@@ -64,8 +101,6 @@ def test_settings_maintenance(page, results):
         pageFixture.mcpStartupPort = 8888;
         pageFixture.stationLanEnabled = true;
     }""")
-    page.get_by_role('button', name='设置', exact=True).click()
-    page.get_by_test_id('settings-category-maintenance').click()
     dialog = page.locator('.settings-maintenance-dialog[open]')
     def open_action(action):
         page.get_by_test_id('settings-maintenance-' + action).click()
@@ -80,6 +115,9 @@ def test_settings_maintenance(page, results):
     expect(dialog).to_have_count(0)
     assert page.evaluate("!pageFixture.calls.includes('station_clear_user_data')")
     confirm('defaults')
+    expect(interval).to_have_value('')
+    assert page.evaluate('pageFixture.cleanupDays===null')
+    results.append('定期清理默认关闭，可设置天数，重启后补做，保留平台及镜像、Loader 和写卡路径')
     assert page.evaluate("""() => JSON.parse(localStorage.qaSettings).themeMode==='light'
         && JSON.parse(localStorage.qaSettings).firstLaunchComplete
         && JSON.parse(localStorage.qaSettings).lastImagePath==='firmware.img'

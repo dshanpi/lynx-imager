@@ -77,6 +77,10 @@ struct Config {
     mcp_lan_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mcp_startup_port: Option<std::num::NonZeroU16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    history_cleanup: Option<maintenance::HistoryCleanup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_history_cleanup_ms: Option<i64>,
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct SavedFlasher {
@@ -268,6 +272,7 @@ pub fn station_state(app: AppHandle) -> Result<Value, String> {
             "token":s.server.as_ref().map(|server| &server.token),
             "mcpStartupPort":s.config.mcp_startup_port,
             "mcpStartupError":s.mcp_startup_error,
+            "historyCleanupDays":s.config.history_cleanup.map(|schedule| schedule.days),
             "lanEnabled":s.config.mcp_lan_enabled,
             "lanEndpoint":s.server.as_ref().and_then(mcp::Server::lan_endpoint),
             "lanError":s.server.as_ref().and_then(|server| server.lan_error.as_deref())}),

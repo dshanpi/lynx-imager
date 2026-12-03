@@ -113,6 +113,8 @@ export const Settings: React.FC<SettingsProps> = ({
   const [originalUIState, setOriginalUIState] = useState<OriginalUIState | null>(null);
   const [section, setSection] = useState<(typeof categories)[number]['id']>('general');
   const [saving, setSaving] = useState(false);
+  const [savedCleanupDays, setSavedCleanupDays] = useState<number | null>();
+  const [cleanupInput, setCleanupInput] = useState('');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<{
     available: boolean;
@@ -200,6 +202,41 @@ export const Settings: React.FC<SettingsProps> = ({
     onClose();
   };
 
+  useEffect(() => {
+    if (!visible || section !== 'maintenance') return;
+    let active = true;
+    setSavedCleanupDays(undefined);
+    invokeCommand('station_state', {})
+      .then(({ historyCleanupDays }) => {
+        if (active) {
+          setSavedCleanupDays(historyCleanupDays);
+          setCleanupInput(String(historyCleanupDays ?? ''));
+        }
+      })
+      .catch((error) => {
+        if (active) setSaveError(formatErrorMessage(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, [visible, section]);
+
+  const saveCleanupSchedule = async (days: number | null) => {
+    setSaving(true);
+    setSaveError(null);
+    setSaveSuccess(null);
+    try {
+      await invokeCommand('station_set_history_cleanup', { days });
+      setSavedCleanupDays(days);
+      setCleanupInput(String(days ?? ''));
+      setSaveSuccess(t('settings.savedPreferences'));
+    } catch (error) {
+      setSaveError(formatErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleChange = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     if (settings) {
       setSettings({ ...settings, [key]: value });
@@ -239,6 +276,9 @@ export const Settings: React.FC<SettingsProps> = ({
         if (hardware.busy) throw new Error(t('settings.maintenance.busy'));
         await invokeCommand('station_mcp_startup', { port: null });
         await invokeCommand('station_mcp_lan', { enabled: false });
+        await invokeCommand('station_set_history_cleanup', { days: null });
+        setSavedCleanupDays(null);
+        setCleanupInput('');
       }
       if (restore || (cloudSync && cloudSync.enabled !== savedCloudSyncEnabled)) {
         const status = await invokeCommand('cloud_sync_set_enabled', {
@@ -861,7 +901,14 @@ export const Settings: React.FC<SettingsProps> = ({
                   </div>
 
                   {section === 'maintenance' && (
-                    <DataManagement busy={hardwareBusy} onConfirm={handleMaintenance} />
+                    <DataManagement
+                      busy={hardwareBusy}
+                      onConfirm={handleMaintenance}
+                      savedDays={savedCleanupDays}
+                      intervalInput={cleanupInput}
+                      onIntervalChange={setCleanupInput}
+                      onSaveInterval={saveCleanupSchedule}
+                    />
                   )}
                   <div className="settings-section" hidden={section !== 'diagnostics'}>
                     <h3>{t('settings.diagnostics.title')}</h3>

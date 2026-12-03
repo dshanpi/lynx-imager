@@ -996,14 +996,19 @@
   "settings": {
     "userGuide": "User guide",
     "maintenance": {
+      "schedule": "Clear flash history periodically",
+      "scheduleHint": "Enter days between cleanups. Leave blank to turn off. File paths and configurations are kept.",
+      "scheduleOff": "Off",
+      "days": "days",
+      "invalidDays": "Enter a positive whole number of days.",
       "working": "Working…",
       "title": "Data management",
       "summary": "Preferences, history and ports",
       "defaults": "Restore default settings",
-      "defaultsHint": "Reset appearance, language, USB options and confirmation reminders. Turn off cloud sync, diagnostic reporting, MCP startup and LAN access. Keep flashing data.",
+      "defaultsHint": "Reset appearance, language, USB options and confirmation reminders. Turn off scheduled cleanup, cloud sync, diagnostic reporting, MCP startup and LAN access. Keep flashing data.",
       "history": "Clear flashing history",
       "historyHint": "Delete task history, flash details, boot acceptance records and recent image paths. Keep port bindings and flashing configurations.",
-      "ports": "Clear USB port bindings",
+      "ports": "Unbind USB ports",
       "portsHint": "Unbind every USB port and revoke the associated Agent permissions for flashing and switching configurations. Keep history and configurations.",
       "all": "Clear all flashing data",
       "allHint": "Delete history, recent image paths, port bindings and permissions, and saved platforms and flashing configurations. Keep preferences and image files on disk.",
@@ -1015,7 +1020,13 @@
       "busy": "Wait for the flashing task to finish.",
       "restored": "Default settings restored.",
       "cleared": "Completed: {{action}}.",
-      "failed": "Cleanup incomplete: {{error}}"
+      "failed": "Cleanup incomplete: {{error}}",
+      "defaultsSummary": "Reset app preferences and keep flashing data.",
+      "historySummary": "Remove task history and recent image paths. Keep flashing configurations.",
+      "portsSummary": "Unbind ports and revoke their Agent permissions.",
+      "allSummary": "Remove history, recent paths, bindings and flashing configurations. Keep image files.",
+      "unbind": "Unbind",
+      "clearAll": "Clear all"
     },
     "studio": {
       "maintenanceHint": "Restore preferences or clear flashing data stored on this computer.",

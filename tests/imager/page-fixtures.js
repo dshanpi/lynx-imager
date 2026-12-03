@@ -14,6 +14,9 @@ const qa = (window.pageFixture = {
   failSettings: false,
   stationEndpoint: null,
   mcpStartupPort: JSON.parse(sessionStorage.qaMcpStartupPort ?? 'null'),
+  cleanupDays: JSON.parse(sessionStorage.qaCleanupDays ?? 'null'),
+  cleanupSince: Number(sessionStorage.qaCleanupSince),
+  historyClearedAt: Number(sessionStorage.qaHistoryClearedAt) || null,
   stationToken: null,
   stationLanEnabled: sessionStorage.qaMcpLanEnabled === 'true',
   stationLanEndpoint: null,
@@ -49,7 +52,7 @@ mockIPC(
         return { recipes: qa.stationRecipes, ports: qa.stationPorts, reservedPorts: qa.stationReserved,
           busy: qa.stationBusy, lastProduct: qa.lastProduct ?? '', batch: qa.stationBatch, batchCapacity: qa.batchCapacity,
           endpoint: qa.stationEndpoint, token: qa.stationToken, lanEnabled: qa.stationLanEnabled,
-          mcpStartupPort: qa.mcpStartupPort, mcpStartupError: null,
+          mcpStartupPort: qa.mcpStartupPort, mcpStartupError: null, historyCleanupDays: qa.cleanupDays,
           lanEndpoint: qa.stationLanEndpoint, lanError: null };
       case 'station_recipe':
         if (args.createOnly && Object.hasOwn(qa.stationRecipes, args.recipe.name))
@@ -62,6 +65,21 @@ mockIPC(
         return qa.recentSinglePorts ?? [];
       case 'hardware_safety_status':
         return { busy: qa.stationBusy.length > 0, activities: qa.stationBusy };
+      case 'station_set_history_cleanup':
+        if (qa.cleanupDays !== args.days) {
+          sessionStorage.qaCleanupSince = qa.cleanupSince = Date.now();
+          sessionStorage.qaCleanupDays = JSON.stringify(qa.cleanupDays = args.days);
+        }
+        return;
+      case 'station_run_due_history_cleanup':
+        if (qa.cleanupDays && Date.now() - qa.cleanupSince >= qa.cleanupDays * 86_400_000
+            && !qa.stationBusy.length && !qa.stationBatch) {
+          qa.stationJobs = []; qa.agentJobs = [];
+          qa.tasks = qa.tasks.filter(task => !['flash','workflow'].includes(task.kind));
+          sessionStorage.qaCleanupSince = qa.cleanupSince = Date.now();
+          sessionStorage.qaHistoryClearedAt = qa.historyClearedAt = qa.cleanupSince;
+        }
+        return qa.historyClearedAt;
       case 'station_clear_user_data':
         if (qa.stationBusy.length || qa.stationBatch) throw Error('请等待当前任务结束');
         if (args.scope !== 'ports') {
