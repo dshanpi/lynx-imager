@@ -473,6 +473,7 @@ async fn watch(app: AppHandle, id: String, recipe: Recipe) {
             let Inner {
                 config,
                 busy,
+                device_targets,
                 batch,
                 ..
             } = &mut *s;
@@ -495,7 +496,8 @@ async fn watch(app: AppHandle, id: String, recipe: Recipe) {
                             (!port.enabled || busy.contains(name))
                                 && (port.physical == target.physical
                                     || port.matches_binding(&target.key))
-                        }) || safety.conflicts(&usb_resource(&target.physical))
+                        }) || device_targets.iter().any(|(key, path)| key == &target.key || path == &target.physical)
+                            || safety.conflicts(&usb_resource(&target.physical))
                             || safety.conflicts(&usb_resource(&target.key))
                     })
                 }
@@ -529,6 +531,7 @@ mod tests {
             key: format!("1:{number:02}"),
             physical: format!("usb-{number:02}"),
             label: String::new(),
+            identity: None,
             batch_eligible: true,
             card: None,
         }

@@ -473,6 +473,7 @@ export interface WorkbenchWorkflowStep {
 
 interface SingleFlashPort {
   model: string;
+  chipModel?: string;
   medium: string;
   key: string;
   vid: number;

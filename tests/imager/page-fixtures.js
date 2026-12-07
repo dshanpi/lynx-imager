@@ -26,16 +26,46 @@ const qa = (window.pageFixture = {
   stationBusy: [],
   stationReserved: [],
   stationCandidates: {},
+  deviceChoices: {},
+  deviceFlashGrants: [],
   stationBatch: null,
   batchCapacity: Number(sessionStorage.qaBatchCapacity ?? 50),
   agentJobs: [],
 });
 if (sessionStorage.qaBoard) qa.devices = [JSON.parse(sessionStorage.qaBoard)];
 function recordSinglePort(key, name, recipe) {
-  if (qa.stationPorts[name]) return;
+  const base = recipe.name;
+  for (let suffix = 2; qa.stationRecipes[recipe.name]; suffix++) {
+    const stored = qa.stationRecipes[recipe.name];
+    if (stored.model === recipe.model && stored.kind === recipe.kind && stored.image === recipe.image
+        && JSON.stringify(stored.options) === JSON.stringify(recipe.options)) break;
+    recipe.name = base + ' (' + suffix + ')';
+  }
   qa.stationRecipes[recipe.name] = recipe;
+  const existing = qa.stationPorts[name];
+  if (existing) {
+    if (existing.physical === key && !existing.routes[recipe.name]) {
+      const sameChip = recipe.kind !== 'card' && [...Object.keys(existing.routes), ...Object.keys(existing.observedRoutes ?? {})].some(n => {
+        const bound = qa.stationRecipes[n];
+        return bound && bound.kind === recipe.kind && (bound.chipModel ?? bound.model) === (recipe.chipModel ?? recipe.model);
+      });
+      if (sameChip) {
+        existing.routes[recipe.name] = key;
+        for (const [n, binding] of Object.entries(existing.observedRoutes ?? {})) {
+          const saved = qa.stationRecipes[n];
+          if (saved && saved.kind === recipe.kind && (saved.chipModel ?? saved.model) === (recipe.chipModel ?? recipe.model)) {
+            existing.routes[n] = binding;
+            delete existing.observedRoutes[n];
+          }
+        }
+      } else {
+        (existing.observedRoutes ??= {})[recipe.name] = key;
+      }
+    }
+    return;
+  }
   qa.stationPorts[name] = { physical: key, routes: { [recipe.name]: key }, selected: recipe.name,
-    enabled: true, agentFlash: true, agentBind: false };
+    enabled: true, agentFlash: recipe.kind === 'card', agentBind: false };
 }
 mockIPC(
   async (cmd, args) => {
@@ -48,7 +78,7 @@ mockIPC(
         if (qa.stationReadError) throw Error('无法读取本机服务');
         if (qa.singleFlash && qa.tasks.some(t => t.taskId === 'qa-flash' && t.status === 'success')) {
           const { singlePort: port, options, firmwarePath, deviceId } = qa.singleFlash;
-          const recipe = { name: port.model + ' · ' + port.medium, model: port.model, medium: port.medium,
+          const recipe = { name: port.model + ' · ' + port.medium, model: port.model, chipModel: port.chipModel, medium: port.medium,
             kind: qa.usb.find(d => d.key === port.key)?.flasherKind, image: firmwarePath, deviceId, options };
           recordSinglePort(port.key, 'USB 端口 ' + port.key, recipe);
           qa.singleFlash = null;
@@ -56,7 +86,7 @@ mockIPC(
         const snapshot = { recipes: qa.stationRecipes, ports: qa.stationPorts, reservedPorts: qa.stationReserved,
           busy: qa.stationBusy, lastProduct: qa.lastProduct ?? '', batch: qa.stationBatch, batchCapacity: qa.batchCapacity,
           endpoint: qa.stationEndpoint, token: qa.stationToken, lanEnabled: qa.stationLanEnabled,
-          powerControlEnabled: qa.powerControlEnabled ?? false,
+          powerControlEnabled: qa.powerControlEnabled ?? false, deviceFlashGrants: qa.deviceFlashGrants,
           mcpStartupPort: qa.mcpStartupPort, mcpStartupError: null, historyCleanupDays: qa.cleanupDays,
           lanEndpoint: qa.stationLanEndpoint, lanError: null };
         if (qa.holdNextSnapshot) {
@@ -72,6 +102,15 @@ mockIPC(
         return;
       case 'station_scan':
         return qa.stationCandidates[args.recipe] ?? [];
+      case 'station_device_scan':
+        return qa.deviceChoices[args.product] ?? [];
+      case 'station_device_grant':
+        qa.deviceFlashGrants = qa.deviceFlashGrants.filter(name => name !== args.recipe.name);
+        if (args.enabled) qa.deviceFlashGrants.push(args.recipe.name);
+        return;
+      case 'station_device_flash':
+        qa.deviceSubmission = args;
+        return 'qa-model-job';
       case 'station_recent_single_ports':
         return qa.recentSinglePorts ?? [];
       case 'hardware_safety_status':
@@ -100,18 +139,30 @@ mockIPC(
         if (args.scope === 'all') qa.stationRecipes = {};
         return;
       case 'station_port': {
-        const { name, recipe, binding, enabled, agentFlash, agentBind, createOnly } = args.setup;
+        const { name, recipe, binding, enabled, agentFlash, agentBind, createOnly, additionalRecipes = [] } = args.setup;
         if (qa.stationBusy.includes(name) || qa.stationReserved.includes(name)) throw Error('端口正在使用');
         const existing = qa.stationPorts[name];
         if (createOnly && existing) throw Error('已有同名 USB 口');
         const candidate = qa.stationCandidates[recipe]?.find(c => c.key === binding);
-        if (!candidate && existing?.routes[recipe] !== binding) throw Error('接口已断开');
+        if (!candidate && existing?.routes[recipe] !== binding && existing?.observedRoutes?.[recipe] !== binding) throw Error('接口已断开');
         const physical = candidate?.physical ?? existing?.physical;
         if (existing?.physical && existing.physical !== physical) throw Error('请选择原来的 USB 口');
         qa.stationPorts[name] = {
           ...existing, physical, selected: recipe, routes: { ...existing?.routes, [recipe]: binding },
           enabled, agentFlash, agentBind,
         };
+        if (qa.stationPorts[name].observedRoutes) delete qa.stationPorts[name].observedRoutes[recipe];
+        for (const extra of additionalRecipes) {
+          const port = qa.stationPorts[name];
+          port.routes[extra] = port.routes[extra] ?? port.observedRoutes?.[extra] ?? binding;
+          if (port.observedRoutes) delete port.observedRoutes[extra];
+        }
+        return;
+      }
+      case 'station_port_select': {
+        const port = qa.stationPorts[args.name];
+        if (!port?.routes[args.recipe]) throw Error('配置未绑定');
+        port.selected = args.recipe;
         return;
       }
       case 'station_port_enabled': {

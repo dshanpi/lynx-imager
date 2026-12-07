@@ -61,7 +61,7 @@ export function FlashHome({
                   进入烧录向导
                 </button>
                 <button type="button" onClick={onQuick}>
-                  已绑定端口
+                  选择烧录设备
                 </button>
               </div>
             </section>

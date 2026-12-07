@@ -113,7 +113,9 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let restore_app = app.handle().clone();
     let restore_workbench = workbench.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(error) = crate::station::single::restore_history(&restore_app, &restore_workbench) {
+        if let Err(error) = crate::station::single::restore_history(
+            restore_app.state::<crate::station::Station>().inner(), &restore_workbench,
+        ) {
             log::warn!("Could not restore single-flash USB bindings: {error}");
         }
     });

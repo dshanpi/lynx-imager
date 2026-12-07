@@ -1,3 +1,4 @@
+import { stationPortLabel } from './stationPortLabel';
 import { useId, useState } from 'react';
 import { LynxIcon } from '../../CoreUI';
 import { invokeCommand } from '../../Platform/IPC';
@@ -93,7 +94,7 @@ export function PowerBindingForm({
     }
   }
   return (
-    <fieldset className="port-power-form" disabled={busy} aria-label={name + ' 的电源绑定'}>
+    <fieldset className="port-power-form" disabled={busy} aria-label={stationPortLabel(name) + ' 的电源绑定'}>
       <div className="port-power-fields">
         <div className="port-power-controller">
           <label htmlFor={fieldId}>电源控制器</label>

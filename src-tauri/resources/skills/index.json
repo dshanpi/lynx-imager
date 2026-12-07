@@ -53,9 +53,9 @@
       "requiredTools": [],
       "description": "Identify the correct USB download mode for a LYNX target, decide whether its current UART console can enter that mode, and verify the bound USB device before flashing.",
       "entryFile": "SKILL.md",
-      "sha256": "ba32bdaff2e27acb278751b3a088816afb4bd0607d6807280d93679877ed92bc",
+      "sha256": "c1700fb72de4483b110367df6a2c3bab0c6a4bd6bc06db2834451b052c0a8bd4",
       "files": {
-        "SKILL.md": "ba32bdaff2e27acb278751b3a088816afb4bd0607d6807280d93679877ed92bc",
+        "SKILL.md": "c1700fb72de4483b110367df6a2c3bab0c6a4bd6bc06db2834451b052c0a8bd4",
         "references/allwinner.md": "9d3749b318758d7397a2b6295d2f12c6f98d1557cdb51ba9120edf61aff968eb",
         "references/kendryte.md": "fee50d75b5110d785bb6c09a78ad9220eca54290760c3e114eef2533060346ca",
         "references/nxp.md": "5ac85751e947d270631fc0bdcf7e1f252fce47d233d41cf82eda60a1d374e133",

@@ -131,16 +131,19 @@ fn clear_data(station: &mut Inner, workbench: &Path, scope: ClearScope) -> Resul
     }
     let mut config = Config {
         single_ports_migrated: true,
+        usb_recipes_migrated: true,
         ..station.config.clone()
     };
     if scope != ClearScope::History {
         config.ports.clear();
+        config.device_flash_grants.clear();
     }
     if scope == ClearScope::Ports {
         return station.save(config);
     }
     if scope == ClearScope::All {
         config.recipes.clear();
+        config.wizard_usb_recipes.clear();
         config.templates.clear();
         config.last_product.clear();
         config.batch_capacity = None;

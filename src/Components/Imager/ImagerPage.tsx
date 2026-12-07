@@ -907,6 +907,7 @@ export function ImagerPage({
       submitted = true;
       const singlePort = {
         model: boardName,
+        chipModel: choice?.model,
         medium: board.storage,
         key: fresh.usb.key,
         vid: fresh.usb.vid,
@@ -1193,7 +1194,7 @@ export function ImagerPage({
             {!platformOnly && (
               <button type="button" onClick={onOpenQuick}>
                 <LynxIcon name="plug" size={16} />
-                已绑定端口
+                选择烧录设备
               </button>
             )}
           </div>

@@ -25,7 +25,7 @@ export function SaveRecipe({
     setNotice('');
     try {
       await invokeCommand('station_recipe', { recipe: { ...recipe, name: name.trim() } });
-      setNotice('已保存，可在「端口管理」绑定物理端口。');
+      setNotice('已保存，可在「端口管理」查看。');
     } catch (e) {
       setNotice(formatErrorMessage(e));
     } finally {
@@ -55,7 +55,7 @@ export function SaveRecipe({
 
 type StationView = 'quick' | 'ports' | 'ai' | 'batch' | 'history';
 const titles = {
-  quick: '已绑定端口',
+  quick: '选择烧录设备',
   ports: '端口管理',
   ai: 'MCP 烧录接口',
   batch: '批量烧录',
@@ -183,7 +183,7 @@ export function StationPanel({
           <h1>{titles[mode]}</h1>
           {mode === 'ports' && (
             <p className="ports-purpose">
-              单台烧录成功后会自动保存 USB 烧录口。可为每块板绑定调试串口和电源通道。
+              同一端口成功烧录相同芯片型号后，会自动关联本次配置。可在表中切换配置。
             </p>
           )}
         </div>

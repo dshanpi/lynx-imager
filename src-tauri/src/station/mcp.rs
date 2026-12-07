@@ -40,7 +40,9 @@ struct Binding {
 }
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct Flash {
-    port: String,
+    port: Option<String>,
+    product: Option<String>,
+    target: Option<devices::LiveTarget>,
     #[serde(default)]
     image: Option<String>,
 }
@@ -50,7 +52,8 @@ struct Status {
 }
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct Scan {
-    port: String,
+    port: Option<String>,
+    product: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -136,12 +139,20 @@ impl FlashMcp {
     }
     #[tool(
         name = "lynx_detect",
-        description = "Check whether the selected product's unique target is present at this saved port."
+        description = "Pass product (name from lynx_ports.products) to list online USB download devices. Choose one returned target for lynx_flash. modelVerified indicates a reported chip match. Alternatively pass port to check a fixed wiring."
     )]
     async fn detect(&self, Parameters(req): Parameters<Scan>) -> Result<String, String> {
+        let port = match (req.product, req.port) {
+            (Some(product), None) => {
+                let devices = devices::station_device_scan(self.app.clone(), product.clone()).await?;
+                return Ok(json!({"product":product,"devices":devices}).to_string());
+            }
+            (None, Some(port)) => port,
+            _ => return Err("请选择一个 product 或 port".into()),
+        };
         let (product, binding, physical) = {
             let s = lock(&self.app)?;
-            let p = s.config.ports.get(&req.port).ok_or("未知端口")?;
+            let p = s.config.ports.get(&port).ok_or("未知端口")?;
             (
                 p.selected.clone(),
                 p.routes.get(&p.selected).cloned().ok_or("未绑定")?,
@@ -172,7 +183,7 @@ impl FlashMcp {
     }
     #[tool(
         name = "lynx_bind",
-        description = "Select or disable a locally approved product for a port with operator-granted rebind permission. In-flight tasks keep their original target."
+        description = "Select or disable a locally approved product from the port's routes. Requires agentBind. Products under pendingProducts must first be approved in Port Management."
     )]
     async fn bind(&self, Parameters(req): Parameters<Binding>) -> Result<String, String> {
         if self.lifetime.is_cancelled() {
@@ -183,18 +194,26 @@ impl FlashMcp {
     }
     #[tool(
         name = "lynx_flash",
-        description = "Flash the explicitly named authorized port. Optional image is an absolute local file path for this task only. Returns job ID; poll lynx_job until terminal."
+        description = "Flash a shared product with deviceFlashGranted using its saved image and the exact target chosen from lynx_detect(product). Requires modelVerified. Alternatively pass an explicitly authorized fixed port and optional image. Returns job ID for lynx_job."
     )]
     async fn flash(&self, Parameters(req): Parameters<Flash>) -> Result<String, String> {
         if self.lifetime.is_cancelled() {
             return Err("MCP 连接已关闭".into());
         }
-        let result = execute::submit(&self.app, &req.port, req.image, "agent", None);
+        let label = req.port.as_ref().or(req.product.as_ref()).cloned().unwrap_or_default();
+        let result = match (req.product, req.target, req.port) {
+            (Some(product), Some(target), None) => {
+                let recipe = lock(&self.app)?.config.recipes.get(&product).cloned().ok_or("未知配置")?;
+                execute::submit_device(&self.app, recipe, target, req.image, "agent", Some(&self.lifetime)).await
+            }
+            (None, None, Some(port)) => execute::submit(&self.app, &port, req.image, "agent", None),
+            _ => Err("请选择 product 和本次在线设备 target，或指定固定接线 port".into()),
+        };
         if let Err(reason) = &result {
             let mut s = lock(&self.app)?;
             if !self.lifetime.is_cancelled() {
                 s.last_rejection = Some(
-                    json!({"port":req.port.chars().take(100).collect::<String>(),
+                    json!({"port":label.chars().take(100).collect::<String>(),
                     "reason":reason,"at":now_seconds()}),
                 );
                 drop(s);
@@ -235,12 +254,13 @@ pub(super) fn port_listing(
         (name, json!({
             "model": s.config.recipes.get(&p.selected).map(|r| &r.model),
             "physical": p.physical, "routes": p.routes, "selected": p.selected,
+            "pendingProducts": p.observed_routes.keys().collect::<Vec<_>>(),
             "enabled": p.enabled, "agentFlash": p.agent_flash, "agentBind": p.agent_bind,
             "power": p.power,
             "serial": p.serial.as_ref().map(|serial| serial_binding::report(serial, available))
         }))
     }).collect::<BTreeMap<_, _>>();
-    json!({"ports":ports,"powerControlEnabled":s.config.power_control_enabled,"busy":s.busy,"batch":s.batch,"products":s.config.recipes.values().map(|r|json!({"name":r.name,"model":r.model,"medium":r.medium,"backend":r.kind})).collect::<Vec<_>>()})
+    json!({"ports":ports,"powerControlEnabled":s.config.power_control_enabled,"busy":s.busy,"batch":s.batch,"products":s.config.recipes.values().map(|r|json!({"name":r.name,"model":r.model,"medium":r.medium,"backend":r.kind,"deviceFlashGranted":s.config.device_flash_grants.contains(&r.name)})).collect::<Vec<_>>()})
 }
 
 #[tool_handler(router=self.tool_router)]

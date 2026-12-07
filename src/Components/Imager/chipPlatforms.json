@@ -1,0 +1,59 @@
+{
+  "families": {
+    "allwinner": {
+      "T": "T2 T3 T5 T7 T113 T153 T507 T517 T527",
+      "A": "A10 A10s A13 A20 A23 A31 A31s A33 A40i A64 A80 A83T A100 A133 A523 A527",
+      "V": "V3 V3s V5 V316 V536 V831 V833 V851S V853 V861",
+      "H": "H2+ H3 H5 H6 H8 H313 H616 H618 H700",
+      "F": "F101 F1C100s F1C200s"
+    },
+    "rockchip": {
+      "RK35": "RK3576 RK3588 RK3506 RK3528 RK3562 RK3566 RK3568 RK3568J RK3588S",
+      "RK33": "RK3308 RK3326 RK3328 RK3368 RK3399 RK3399Pro",
+      "RK32": "RK3228 RK3229 RK3288",
+      "RK31": "RK3126 RK3128 RK3188",
+      "RK30": "RK3036 RK3066",
+      "RV11": "RV1103 RV1103B RV1106 RV1106B RV1109 RV1126 RV1126B"
+    },
+    "nxp": {
+      "i.MX": "i.MX6ULL i.MX8 i.MX9"
+    },
+    "st": {
+      "STM32MP": "STM32MP1 STM32MP157"
+    },
+    "kendryte": {
+      "Kendryte": "K230"
+    }
+  },
+  "aliases": {
+    "T113": [
+      "T113-Pro"
+    ],
+    "T153": [
+      "Omnigate T153",
+      "T153 Omnigate"
+    ],
+    "F101": [
+      "YuzukiNeko"
+    ],
+    "RK3576": [
+      "DshanPI-A1"
+    ],
+    "RK3588": [
+      "RK3588-EVB1",
+      "Rock 5B (RK3588)"
+    ],
+    "i.MX6ULL": [
+      "i.MX 6ULL"
+    ],
+    "i.MX8": [
+      "i.MX 8"
+    ],
+    "i.MX9": [
+      "i.MX 9"
+    ],
+    "K230": [
+      "CanMV-K230"
+    ]
+  }
+}

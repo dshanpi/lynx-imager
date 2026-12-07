@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 from pathlib import Path
 from threading import Thread
 
@@ -208,6 +209,65 @@ def test_online_ports(page, results):
     navigation.get_by_role('button', name='工作台概览').click()
     assert 'workbench_start_flash' not in page.evaluate('pageFixture.calls')
     results.append('全局侧栏实时显示已绑定和新接入的在线设备，拔出、检测失败和恢复均更新')
+
+
+def test_shared_flash_port(page, results):
+    page.evaluate("""() => {
+      const qa = pageFixture;
+      qa.previousPorts = qa.stationPorts;
+      qa.previousRecipes = qa.stationRecipes;
+      qa.stationRecipes = Object.fromEntries(['F101', 'RK3576'].map(model =>
+        [model, {name:model, model, kind:model==='F101'?'openixcli':'openrockcli', medium:'eMMC', image:model+'.img', options:{}}]));
+      qa.stationRecipes['RK3576 恢复镜像'] = {...qa.stationRecipes.RK3576, name:'RK3576 恢复镜像', image:'rescue.img'};
+      qa.deviceChoices.RK3576 = ['9.1','9.2'].map(key => ({label:'RK3576 · Maskrom',location:'USB '+key,modelVerified:true,
+        target:{key,physical:'socket-'+key,vid:0x2207,pid:0x350e,mode:'maskrom',chip:'RK3576'}}));
+      qa.stationPorts = {'USB 端口 9.1': {physical:'socket-9.1', routes:{F101:'f101-key'},
+        observedRoutes:{RK3576:'rk-key'}, selected:'F101', enabled:true, agentFlash:true, agentBind:false}};
+    }""")
+    nav = page.get_by_role('navigation', name='工作台导航')
+    nav.get_by_role('button', name='端口管理').click()
+    devices = page.get_by_role('region', name='烧录设备', exact=True)
+    expect(devices).to_have_count(0)
+    ports = page.get_by_role('region', name=re.compile(r'^烧录端口'))
+    expect(ports).to_contain_text('烧录端口 9.1')
+    expect(ports).to_contain_text('待绑定：RK3576')
+    ports.get_by_role('button', name='管理 烧录端口 9.1').click()
+    page.get_by_role('combobox', name='当前烧录配置', exact=True).select_option('RK3576')
+    expect(page.get_by_role('combobox', name='检测到的烧录端口')).to_have_value('rk-key')
+    page.get_by_role('checkbox', name='RK3576 恢复镜像', exact=True).check()
+    page.get_by_role('button', name='保存更改').click()
+    expect(ports).to_contain_text('已绑定 3 份')
+    current = ports.get_by_role('combobox', name='烧录端口 9.1 的当前烧录配置')
+    expect(current).to_have_value('RK3576')
+    current.select_option('RK3576 恢复镜像')
+    page.wait_for_function("pageFixture.stationPorts['USB 端口 9.1'].selected === 'RK3576 恢复镜像'")
+    nav.get_by_role('button', name='工作台概览').click()
+    nav.get_by_role('button', name='端口管理').click()
+    expect(current).to_have_value('RK3576 恢复镜像')
+    assert page.evaluate("""() => {
+      const port = pageFixture.stationPorts['USB 端口 9.1'];
+      return port.routes.F101 === 'f101-key' && port.routes.RK3576 === 'rk-key'
+        && port.routes['RK3576 恢复镜像'] === 'rk-key' && !port.agentBind
+        && !pageFixture.deviceSubmission && !pageFixture.powerCommands;
+    }""")
+    nav.get_by_role('button', name='工作台概览').click()
+    page.get_by_role('button', name='选择烧录设备', exact=True).click()
+    expect(devices).to_contain_text('2 个型号')
+    devices.locator('.device-profile-row').filter(has_text='RK3576').get_by_role('button', name='选择在线设备').click()
+    picker = devices.get_by_role('combobox', name='在线设备')
+    expect(picker.locator('option')).to_have_count(3)
+    expect(picker).to_have_value('')
+    expect(devices.get_by_role('button', name='核对并烧录')).to_have_count(0)
+    devices.get_by_role('checkbox', name='允许 MCP 使用此配置烧录同型号设备').check()
+    picker.select_option(label='RK3576 · Maskrom · USB 9.2')
+    devices.get_by_role('button', name='核对并烧录').click()
+    expect(devices.get_by_role('heading', name='确认写入 RK3576 · USB 9.2？')).to_be_visible()
+    devices.get_by_role('button', name='确认写入', exact=True).click()
+    page.wait_for_function("pageFixture.deviceSubmission?.target.key === '9.2'")
+    assert page.evaluate("pageFixture.deviceSubmission.recipe.name === 'RK3576' && pageFixture.stationPorts['USB 端口 9.1'].selected === 'RK3576 恢复镜像'")
+    nav.get_by_role('button', name='工作台概览').click()
+    page.evaluate("pageFixture.stationPorts = pageFixture.previousPorts; pageFixture.stationRecipes = pageFixture.previousRecipes; pageFixture.deviceFlashGrants = []")
+    results.append('端口管理仅展示烧录端口，同一端口保存并切换三份配置，按型号烧录可另选在线设备')
 
 
 def test_serial_binding(page, results):
@@ -535,7 +595,7 @@ def test_factory_batch(page, results):
     page.evaluate("pageFixture.nextFile='C:/qa/update.img'")
     button('选择镜像').click()
     button('保存配置').click()
-    expect(page.get_by_label('本批产品')).to_have_value('A1 原厂')
+    expect(page.get_by_role('combobox', name='本批产品')).to_have_value('A1 原厂')
     expect(button('绑定工位')).to_have_count(0)
     expect(page.get_by_role('heading', name='设备进度', exact=True)).to_be_visible()
     expect(page.get_by_text('50 个烧录位', exact=True)).to_be_visible()
@@ -930,9 +990,10 @@ def test_write(page, outcome, results, capture):
         page.keyboard.press('Escape')
         navigation.get_by_role('button', name='端口管理', exact=True).click()
         expect(page.get_by_role('heading', name='最近单台烧录')).to_have_count(0)
-        bound = page.get_by_role('region', name='已绑定的 USB 口')
-        expect(bound).to_contain_text('RK3588-EVB1 · eMMC')
-        expect(bound).to_contain_text('允许烧录')
+        bound = page.get_by_role('region', name=re.compile(r'^烧录端口'))
+        expect(bound).to_contain_text('RK3588-EVB1')
+        expect(bound).to_contain_text('eMMC')
+        assert page.evaluate("Object.values(pageFixture.stationRecipes).some(r => r.model === 'RK3588-EVB1' && r.chipModel === 'RK3588')")
         navigation.get_by_role('button', name='单台烧录', exact=True).click()
         actions.get_by_role('button', name='切换芯片平台').click()
         expect(page.locator('#v2-step-1')).to_have_attribute('aria-current', 'step')
@@ -1349,7 +1410,7 @@ def test_pages(page, results, capture):
     capture('reader-verified')
     navigation = page.get_by_role('navigation', name='工作台导航')
     navigation.get_by_role('button', name='端口管理', exact=True).click()
-    expect(page.get_by_role('region', name='已绑定的 USB 口')).to_contain_text('qa-usb-reader')
+    expect(page.get_by_role('region', name=re.compile(r'^烧录端口'))).to_contain_text('qa-usb-reader')
     navigation.get_by_role('button', name='单台烧录', exact=True).click()
     page.locator('#v2-step-1').click()
     page.evaluate("pageFixture.attached=[]")
@@ -1894,6 +1955,7 @@ if __name__=='__main__':
             test_settings_help(page, report['checks'])
             test_settings_maintenance(page, report['checks'])
             test_online_ports(page, report['checks'])
+            test_shared_flash_port(page, report['checks'])
             test_serial_binding(page, report['checks'])
             test_port_power(page, report['checks'])
             test_chip_wall(page, report['checks'])

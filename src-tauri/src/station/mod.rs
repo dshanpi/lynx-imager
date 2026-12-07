@@ -1,5 +1,6 @@
 pub(crate) mod batch;
 pub(crate) mod execute;
+pub(crate) mod devices;
 pub(crate) mod maintenance;
 pub(crate) mod mcp;
 pub(crate) mod online;
@@ -28,6 +29,8 @@ pub(super) fn err(e: impl std::fmt::Display) -> String {
 pub struct Recipe {
     pub name: String,
     model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chip_model: Option<String>,
     medium: String,
     kind: String,
     image: String,
@@ -47,6 +50,9 @@ pub struct Port {
     physical: String,
     // For each admitted recipe store the native physical selector picked by the operator.
     routes: BTreeMap<String, String>,
+    // Successful writes for a chip platform not yet bound to this port.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    observed_routes: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     factory_routes: BTreeMap<String, String>,
     selected: String,
@@ -55,6 +61,10 @@ pub struct Port {
     agent_bind: bool,
 }
 impl Port {
+    fn recorded_binding(&self, recipe: &str) -> Option<&String> {
+        self.routes.get(recipe).or_else(|| self.observed_routes.get(recipe))
+    }
+
     fn factory_binding(&self, recipe: &str) -> Option<&String> {
         self.factory_routes
             .get(recipe)
@@ -65,15 +75,22 @@ impl Port {
         self.routes
             .values()
             .chain(self.factory_routes.values())
+            .chain(self.observed_routes.values())
             .any(|key| key == binding)
     }
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Config {
     #[serde(default)]
+    device_flash_grants: BTreeSet<String>,
+    #[serde(default)]
     power_control_enabled: bool,
     #[serde(default)]
     single_ports_migrated: bool,
+    #[serde(default)]
+    usb_recipes_migrated: bool,
+    #[serde(default)]
+    wizard_usb_recipes: BTreeSet<String>,
     recipes: BTreeMap<String, Recipe>,
     ports: BTreeMap<String, Port>,
     #[serde(default)]
@@ -101,6 +118,8 @@ struct Inner {
     db: Connection,
     config: Config,
     busy: BTreeSet<String>,
+    // Live native selector -> physical socket while a shared recipe is executing.
+    device_targets: BTreeMap<String, String>,
     batch: Option<batch::Batch>,
     server: Option<mcp::Server>,
     mcp_startup_error: Option<String>,
@@ -133,17 +152,23 @@ impl Station {
         } else {
             serde_json::from_str(&data).map_err(err)?
         };
+        let mut inner = Inner {
+            db,
+            config,
+            busy: Default::default(),
+            device_targets: Default::default(),
+            batch: None,
+            server: None,
+            mcp_startup_error: None,
+            last_client: None,
+            last_rejection: None,
+        };
+        let mut config = inner.config.clone();
+        if single::associate_pending(&mut config) {
+            inner.save(config)?;
+        }
         Ok(Self(
-            Mutex::new(Inner {
-                db,
-                config,
-                busy: Default::default(),
-                batch: None,
-                server: None,
-                mcp_startup_error: None,
-                last_client: None,
-                last_rejection: None,
-            }),
+            Mutex::new(inner),
             tokio::sync::Mutex::new(()),
             Mutex::new(()),
         ))
@@ -195,13 +220,24 @@ pub(crate) fn resource(app: &AppHandle, binding: &str) -> String {
     usb_resource(physical.as_deref().unwrap_or(binding))
 }
 fn usb_resource(binding: &str) -> String {
-    format!("usb:{}", binding.trim().to_ascii_lowercase())
+    let key = binding.trim().to_ascii_lowercase();
+    // RockUSB reports bus:Windows-location. Use the same hardware lock before
+    // and after a new USB connection is registered as fixed wiring.
+    if let Some((bus, path)) = key.split_once(':') {
+        if bus.parse::<u16>().is_ok() && topology::usb_chain(path).is_some() {
+            return format!("usb:location:{path}");
+        }
+    }
+    format!("usb:{key}")
 }
 pub(crate) fn check_manual(app: &AppHandle, binding: &str) -> Result<(), String> {
     let Some(station) = app.try_state::<Station>() else {
         return Ok(());
     };
     let s = station.0.lock().map_err(err)?;
+    if s.device_targets.contains_key(binding) {
+        return Err("所选设备正在烧录".into());
+    }
     if s.batch.as_ref().and_then(|b| b.physical_for(binding)).is_some() {
         return Err("当前 USB 口正在用于批量烧录".into());
     }
@@ -283,7 +319,7 @@ pub fn station_state(app: AppHandle) -> Result<Value, String> {
         json!({"recipes":s.config.recipes,"ports":s.config.ports,"reservedPorts":reserved_ports,"lastProduct":s.config.last_product,"batchCapacity":batch::capacity(&s.config),"busy":s.busy,"batch":s.batch,
             "endpoint":s.server.as_ref().map(mcp::Server::endpoint),
             "token":s.server.as_ref().map(|server| &server.token),
-            "powerControlEnabled":s.config.power_control_enabled,
+            "deviceFlashGrants":s.config.device_flash_grants,"powerControlEnabled":s.config.power_control_enabled,
             "mcpStartupPort":s.config.mcp_startup_port,
             "mcpStartupError":s.mcp_startup_error,
             "historyCleanupDays":s.config.history_cleanup.map(|schedule| schedule.days),
@@ -330,7 +366,11 @@ pub fn station_recipe(
     if create_only == Some(true) && s.config.recipes.contains_key(&recipe.name) {
         return Err("已有同名产品配置，请使用其他名称".into());
     }
-    if s.busy.iter().any(|name| {
+    let active_recipe: bool = s.db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM jobs WHERE finished IS NULL AND product=?1)",
+        [&recipe.name], |row| row.get(0)
+    ).map_err(err)?;
+    if active_recipe || s.busy.iter().any(|name| {
         s.config
             .ports
             .get(name)
@@ -349,10 +389,13 @@ pub fn station_recipe(
         return Ok(());
     }
     if c.recipes.contains_key(&recipe.name) {
+        c.wizard_usb_recipes.remove(&recipe.name);
+        c.device_flash_grants.remove(&recipe.name);
         // Changed recipe content requires the operator to explicitly renew its port grants.
         for port in c.ports.values_mut() {
             port.routes.remove(&recipe.name);
             port.factory_routes.remove(&recipe.name);
+            port.observed_routes.remove(&recipe.name);
             if port.selected == recipe.name {
                 port.enabled = false;
             }
@@ -398,6 +441,8 @@ pub struct Candidate {
     key: String,
     label: String,
     physical: String,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    identity: Option<devices::UsbIdentity>,
     #[serde(skip)]
     batch_eligible: bool,
     #[serde(skip)]
@@ -412,6 +457,7 @@ fn discover(app: &AppHandle, r: &Recipe) -> Result<Vec<Candidate>, String> {
                 key: format!("location:{}", c.location),
                 physical: format!("location:{}", c.location),
                 label: c.name.clone(),
+                identity: None,
                 batch_eligible: true,
                 card: Some(c),
             })
@@ -433,6 +479,7 @@ fn discover(app: &AppHandle, r: &Recipe) -> Result<Vec<Candidate>, String> {
             .filter_map(|u| {
                 let physical = physical.for_flasher(&r.kind, &u.key, u.vid, u.pid)?;
                 Some(Candidate {
+                    identity: Some(devices::UsbIdentity::from_scan(&u)),
                     batch_eligible: batch::supports_target(r, &u),
                     key: u.key,
                     physical,
@@ -465,70 +512,103 @@ pub struct PortSetup {
     agent_flash: bool,
     agent_bind: bool,
     #[serde(default)]
+    additional_recipes: BTreeSet<String>,
+    #[serde(default)]
     create_only: bool,
 }
 #[tauri::command]
 pub async fn station_port(app: AppHandle, setup: PortSetup) -> Result<(), String> {
-    let PortSetup {
-        name,
-        recipe,
-        binding,
-        enabled,
-        agent_flash,
-        agent_bind,
-        create_only,
-    } = setup;
-    if name.trim().is_empty() || name.len() > 100 {
+    if setup.name.trim().is_empty() || setup.name.len() > 100 {
         return Err("请输入端口名称".into());
     }
-    let known = lock(&app)?
-        .config
-        .ports
-        .get(&name)
-        .filter(|p| !p.physical.is_empty() && p.routes.get(&recipe) == Some(&binding))
-        .map(|p| p.physical.clone());
-    let physical = match known {
-        Some(key) => key,
-        None => {
-            let rows = station_scan(app.clone(), recipe.clone()).await?;
-            let mut matching = rows.into_iter().filter(|v| v.key == binding);
-            let first = matching.next().ok_or("请连接目标并选择唯一的物理端口")?;
-            if matching.next().is_some() {
-                return Err("USB 位置不唯一".into());
-            }
-            first.physical
+    {
+        let mut s = lock(&app)?;
+        if let Some(port) = s.config.ports.get(&setup.name).filter(|p| {
+            !p.physical.is_empty() && p.recorded_binding(&setup.recipe) == Some(&setup.binding)
+        }) {
+            let physical = port.physical.clone();
+            return save_port(&mut s, setup, physical);
         }
-    };
-    let mut s = lock(&app)?;
+    }
+    let rows = station_scan(app.clone(), setup.recipe.clone()).await?;
+    let mut matching = rows.into_iter().filter(|v| v.key == setup.binding);
+    let first = matching.next().ok_or("请连接目标并选择唯一的物理端口")?;
+    if matching.next().is_some() {
+        return Err("USB 位置不唯一".into());
+    }
+    save_port(&mut *lock(&app)?, setup, first.physical)
+}
+
+fn save_port(s: &mut Inner, setup: PortSetup, physical: String) -> Result<(), String> {
+    let PortSetup {
+        name, recipe, binding, enabled, agent_flash, agent_bind, additional_recipes, create_only,
+    } = setup;
+    if s.device_targets.iter().any(|(key, path)| key == &binding || path == &physical) {
+        return Err("请等待设备烧录结束".into());
+    }
     if s.batch.as_ref().is_some_and(|b| b.reserves_location(&binding, &physical)) {
-        return Err("当前 USB 口正在用于批量烧录".into());
+        return Err("当前烧录端口正在用于批量烧录".into());
     }
     if s.reserved(&name) || s.busy.contains(&name) {
         return Err("请等待端口任务结束".into());
     }
     let mut c = s.config.clone();
     if create_only && c.ports.contains_key(&name) {
-        return Err("已存在同名 USB 口，请换一个名称".into());
+        return Err("已存在同名烧录端口，请换一个名称".into());
     }
-    if !c.recipes.contains_key(&recipe) {
-        return Err("产品配置已变化".into());
-    }
+    let current = c.recipes.get(&recipe).ok_or("烧录配置已变化")?;
     if c.ports
         .iter()
         .any(|(n, p)| n != &name && (p.physical == physical || p.matches_binding(&binding)))
     {
         return Err("此物理端口已分配其他名称".into());
     }
+    let mut additions = BTreeMap::new();
+    for extra in additional_recipes {
+        if extra == recipe {
+            continue;
+        }
+        let profile = c.recipes.get(&extra).ok_or("待绑定的配置已移除，请重新选择")?;
+        let recorded = c.ports.get(&name).and_then(|p| p.recorded_binding(&extra));
+        let selector = match recorded {
+            Some(key) => key,
+            None if profile.kind == current.kind && profile.model == current.model => &binding,
+            None => return Err(format!("请先用「{extra}」识别此烧录端口")),
+        };
+        additions.insert(extra, selector.clone());
+    }
     let port = c.ports.entry(name).or_default();
     if !port.physical.is_empty() && port.physical != physical {
-        return Err("这个名称已指向其他 USB 口，请选择原来的口或使用新名称".into());
+        return Err("这个名称已指向其他烧录端口，请选择原来的端口或使用新名称".into());
     }
     port.physical = physical;
+    port.observed_routes.remove(&recipe);
     port.routes.insert(recipe.clone(), binding);
+    for (extra, key) in additions {
+        port.observed_routes.remove(&extra);
+        port.routes.insert(extra, key);
+    }
     port.selected = recipe;
     port.enabled = enabled;
     port.agent_flash = agent_flash;
     port.agent_bind = agent_bind;
+    single::associate_pending(&mut c);
+    s.save(c)
+}
+#[tauri::command]
+pub fn station_port_select(app: AppHandle, name: String, recipe: String) -> Result<(), String> {
+    select_port_recipe(&mut *lock(&app)?, &name, &recipe)
+}
+fn select_port_recipe(s: &mut Inner, name: &str, recipe: &str) -> Result<(), String> {
+    if s.reserved(name) || s.busy.contains(name) {
+        return Err("请等待端口任务结束".into());
+    }
+    let mut c = s.config.clone();
+    let port = c.ports.get_mut(name).ok_or("烧录端口已移除")?;
+    if !port.routes.contains_key(recipe) || !c.recipes.contains_key(recipe) {
+        return Err("此烧录端口尚未绑定该配置".into());
+    }
+    port.selected = recipe.to_owned();
     s.save(c)
 }
 #[tauri::command]
@@ -567,8 +647,14 @@ fn select_grant(s: &mut Inner, name: &str, recipe: &str, enabled: bool) -> Resul
     }
     let mut c = s.config.clone();
     let p = c.ports.get_mut(name).ok_or("未知端口")?;
-    if !p.agent_bind || !p.routes.contains_key(recipe) {
-        return Err("未授权切换到此配置".into());
+    if p.observed_routes.contains_key(recipe) {
+        return Err("此配置只在单台烧录中使用过，请在端口管理中选中它，勾选「允许 Agent 更换配置」并保存。".into());
+    }
+    if !p.agent_bind {
+        return Err("请先在端口管理中勾选「允许 Agent 更换配置」并保存。".into());
+    }
+    if !p.routes.contains_key(recipe) {
+        return Err("该端口尚未绑定此配置，请先在端口管理中绑定。".into());
     }
     p.selected = recipe.into();
     p.enabled = enabled;
@@ -620,7 +706,7 @@ fn activity_snapshot(s: &Inner) -> Result<Value, String> {
         .filter(|p| p.enabled && p.agent_flash && p.routes.contains_key(&p.selected))
         .count();
     Ok(
-        json!({"endpoint":s.server.as_ref().map(mcp::Server::endpoint), "authorizedPorts":grants,
+        json!({"endpoint":s.server.as_ref().map(mcp::Server::endpoint), "authorizedPorts":grants,"authorizedProducts":s.config.device_flash_grants.len(),
         "lastClient":s.last_client, "lastRejection":s.last_rejection, "jobs":jobs}),
     )
 }

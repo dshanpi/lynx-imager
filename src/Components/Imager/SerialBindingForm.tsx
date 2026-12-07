@@ -1,3 +1,4 @@
+import { stationPortLabel } from './stationPortLabel';
 import { useEffect, useState } from 'react';
 import { invokeCommand } from '../../Platform/IPC';
 import type { ResolvedSerialPort } from '../../Platform/IPC/Commands';
@@ -61,12 +62,12 @@ export function SerialBindingForm({
         });
         onClose();
       },
-      row ? name + ' 已绑定 ' + row.name : '已解除串口绑定'
+      row ? stationPortLabel(name) + ' 已绑定 ' + row.name : '已解除串口绑定'
     );
   }
 
   return (
-    <fieldset className="port-serial-form" disabled={busy} aria-label={name + ' 的串口绑定'}>
+    <fieldset className="port-serial-form" disabled={busy} aria-label={stationPortLabel(name) + ' 的串口绑定'}>
       <label className="port-field">
         调试串口
         <select

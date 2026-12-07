@@ -4,6 +4,7 @@ import type { Ch347Device, SerialIdentity } from '../Commands';
 export interface StationRecipe {
   name: string;
   model: string;
+  chipModel?: string;
   medium: string;
   kind: string;
   image: string;
@@ -16,6 +17,7 @@ export interface StationPort {
   serial?: SerialIdentity;
   physical?: string;
   routes: Record<string, string>;
+  observedRoutes?: Record<string, string>;
   factoryRoutes?: Record<string, string>;
   selected: string;
   enabled: boolean;
@@ -32,6 +34,20 @@ export interface StationCandidate {
   key: string;
   physical: string;
   label: string;
+}
+export interface StationDeviceTarget {
+  key: string;
+  physical: string;
+  vid: number;
+  pid: number;
+  mode: string;
+  chip: string;
+}
+export interface StationDeviceChoice {
+  label: string;
+  location: string;
+  target: StationDeviceTarget;
+  modelVerified: boolean;
 }
 export interface OnlinePort {
   physical: string;
@@ -57,6 +73,7 @@ export interface StationSlot {
   progress: number | null;
 }
 export interface StationSnapshot {
+  deviceFlashGrants?: string[];
   powerControlEnabled: boolean;
   recipes: Record<string, StationRecipe>;
   ports: Record<string, StationPort>;
@@ -109,6 +126,7 @@ export interface StationJob {
   phase: string | null;
 }
 export interface StationActivity {
+  authorizedProducts?: number;
   endpoint: string | null;
   authorizedPorts: number;
   lastClient: { name: string; at: number } | null;
@@ -127,6 +145,9 @@ export interface StationCommands {
   station_online_ports: IpcCommandSpec<Record<string, never>, OnlinePort[]>;
   station_recent_single_ports: IpcCommandSpec<Record<string, never>, RecentSingleTarget[]>;
   station_scan: IpcCommandSpec<{ recipe: string }, StationCandidate[]>;
+  station_device_scan: IpcCommandSpec<{ product: string }, StationDeviceChoice[]>;
+  station_device_grant: IpcCommandSpec<{ recipe: StationRecipe; enabled: boolean }, void>;
+  station_device_flash: IpcCommandSpec<{ recipe: StationRecipe; target: StationDeviceTarget; image?: string }, string>;
   station_port: IpcCommandSpec<
     {
       setup: {
@@ -136,12 +157,14 @@ export interface StationCommands {
         enabled: boolean;
         agentFlash: boolean;
         agentBind: boolean;
+        additionalRecipes?: string[];
         createOnly?: boolean;
       };
     },
     void
   >;
   station_port_enabled: IpcCommandSpec<{ name: string; enabled: boolean }, void>;
+  station_port_select: IpcCommandSpec<{ name: string; recipe: string }, void>;
   station_bind_serial: IpcCommandSpec<{ name: string; physical: string; serial: SerialIdentity | null }, void>;
   station_set_power_control: IpcCommandSpec<{ enabled: boolean }, void>;
   station_power_controllers: IpcCommandSpec<undefined, Ch347Device[]>;

@@ -54,6 +54,7 @@ struct Job {
     batch_digest: Option<String>,
     batch_card: Option<crate::imager_card::Card>,
     batch_card_image: Option<crate::imager_card::Image>,
+    reviewed_device: Option<devices::LiveTarget>,
 }
 impl Job {
     fn progress(&self, app: &AppHandle, pct: Option<f64>, phase: &str) {
@@ -105,6 +106,20 @@ fn dispatch_job(app: &AppHandle, job: Job) -> String {
             }
             if job.batch.is_none() {
                 s.busy.remove(&job.port);
+            }
+            if job.reviewed_device.is_some() {
+                s.device_targets.remove(&job.binding);
+                if status == "success" && job.actor == "manual" && job.image == job.recipe.image
+                    && s.config.recipes.get(&job.recipe.name) == Some(&job.recipe)
+                {
+                    let mut config = s.config.clone();
+                    if single::record_port(&mut config, &job.recipe.name, &job.physical, &job.binding, single::PortEvidence::LiveFlash) {
+                        single::associate_pending(&mut config);
+                        if let Err(e) = s.save(config) {
+                            log::warn!("Could not save the successful device binding: {e}");
+                        }
+                    }
+                }
             }
             if let Some(b) = s
                 .batch
@@ -236,35 +251,142 @@ fn claim(
         .get(recipe_name)
         .cloned()
         .ok_or("未选择有效产品")?;
-    let image = image.unwrap_or_else(|| r.image.clone());
-    if !Path::new(&image).is_absolute() {
+    if s.device_targets
+        .iter()
+        .any(|(key, path)| key == &binding || path == &physical)
+    {
+        return Err("所选设备正在烧录".into());
+    }
+    record_job(
+        s,
+        Job {
+            id: format!("job-{:032x}", rand::random::<u128>()),
+            port: port.to_owned(),
+            batch: batch_id.map(str::to_owned),
+            image: image.unwrap_or_else(|| r.image.clone()),
+            recipe: r,
+            binding,
+            physical,
+            actor,
+            batch_digest,
+            batch_card,
+            batch_card_image,
+            reviewed_device: None,
+        },
+    )
+}
+
+pub(super) async fn submit_device(
+    app: &AppHandle,
+    recipe: Recipe,
+    target: devices::LiveTarget,
+    image: Option<String>,
+    actor: &'static str,
+    lifetime: Option<&tokio_util::sync::CancellationToken>,
+) -> Result<String, String> {
+    // Scan outside the station lock, then recheck consent and ownership inside it.
+    let ctx = app.clone();
+    let saved = {
+        let s = lock(app)?;
+        if recipe.kind == "card" || s.config.recipes.get(&recipe.name) != Some(&recipe) {
+            return Err("设备配置已变化，请重新选择".into());
+        }
+        recipe.clone()
+    };
+    let found = tauri::async_runtime::spawn_blocking(move || discover(&ctx, &saved))
+        .await
+        .map_err(err)??;
+    target.validate(&recipe, &found, actor == "agent")?;
+    let job = {
+        let mut s = lock(app)?;
+        if lifetime.is_some_and(|token| token.is_cancelled()) {
+            return Err("MCP 连接已关闭".into());
+        }
+        let safety = app.state::<crate::hardware_safety::HardwareSafetyState>();
+        if safety.conflicts(&usb_resource(&target.key)) || safety.conflicts(&usb_resource(&target.physical)) {
+            return Err("所选设备正在执行硬件任务".into());
+        }
+        claim_device(&mut s, recipe, target, image, actor)?
+    };
+    Ok(dispatch_job(app, job))
+}
+
+fn claim_device(
+    s: &mut Inner,
+    recipe: Recipe,
+    target: devices::LiveTarget,
+    image: Option<String>,
+    actor: &'static str,
+) -> Result<Job, String> {
+    if recipe.kind == "card" || s.config.recipes.get(&recipe.name) != Some(&recipe) {
+        return Err("设备配置已变化，请重新选择".into());
+    }
+    if actor == "agent"
+        && (!s.config.device_flash_grants.contains(&recipe.name)
+            || image.as_ref().is_some_and(|i| i != &recipe.image))
+    {
+        return Err("请在「选择烧录设备」中授权此型号配置，并使用配置中保存的镜像".into());
+    }
+    let key = &target.key;
+    let path = &target.physical;
+    if s.batch
+        .as_ref()
+        .is_some_and(|b| b.reserves_location(key, path))
+        || s.device_targets.iter().any(|(k, p)| k == key || p == path)
+    {
+        return Err("所选设备已被占用".into());
+    }
+    let mut port = path.clone();
+    for (name, wiring) in &s.config.ports {
+        if wiring.physical == *path || wiring.matches_binding(key) {
+            if !wiring.enabled || s.busy.contains(name) || wiring.physical != *path {
+                return Err("所选设备的接线已停用、已变化或正在使用".into());
+            }
+            port = name.clone();
+        }
+    }
+    if s.busy.contains(&port) {
+        return Err("所选设备已被占用".into());
+    }
+    record_job(
+        s,
+        Job {
+            id: format!("job-{:032x}", rand::random::<u128>()),
+            port,
+            batch: None,
+            image: image.unwrap_or_else(|| recipe.image.clone()),
+            recipe,
+            binding: key.clone(),
+            physical: path.clone(),
+            actor,
+            batch_digest: None,
+            batch_card: None,
+            batch_card_image: None,
+            reviewed_device: Some(target),
+        },
+    )
+}
+
+fn record_job(s: &mut Inner, job: Job) -> Result<Job, String> {
+    if !Path::new(&job.image).is_absolute() {
         return Err("镜像须使用本机绝对路径".into());
     }
-    let id = format!("job-{:032x}", rand::random::<u128>());
-    s.db.execute("INSERT INTO jobs(id,batch,port,product,actor,image,started,status) VALUES(?,?,?,?,?,?,unixepoch(),'running')",params![id,batch_id,port,r.name,actor,image]).map_err(err)?;
-    if batch_id.is_some() {
+    s.db.execute("INSERT INTO jobs(id,batch,port,product,actor,image,started,status) VALUES(?,?,?,?,?,?,unixepoch(),'running')",params![job.id,job.batch,job.port,job.recipe.name,job.actor,job.image]).map_err(err)?;
+    if job.batch.is_some() {
         let slot = s
             .batch
             .as_mut()
-            .and_then(|b| b.slots.get_mut(port))
+            .and_then(|b| b.slots.get_mut(&job.port))
             .expect("claimed batch slot");
         slot.status = "running".into();
     } else {
-        s.busy.insert(port.into());
+        s.busy.insert(job.port.clone());
     }
-    Ok(Job {
-        id: id.clone(),
-        batch: batch_id.map(str::to_owned),
-        port: port.into(),
-        binding,
-        physical,
-        recipe: r,
-        image,
-        actor,
-        batch_digest,
-        batch_card,
-        batch_card_image,
-    })
+    if job.reviewed_device.is_some() {
+        s.device_targets
+            .insert(job.binding.clone(), job.physical.clone());
+    }
+    Ok(job)
 }
 
 async fn run(app: &AppHandle, j: &Job) -> Result<(), String> {
@@ -335,6 +457,9 @@ async fn run(app: &AppHandle, j: &Job) -> Result<(), String> {
     let unique = tauri::async_runtime::spawn_blocking(move || discover(&scan_app, &scan_recipe))
         .await
         .map_err(err)??;
+    if let Some(target) = &j.reviewed_device {
+        target.validate(&r, &unique, j.actor == "agent")?;
+    }
     if unique
         .iter()
         .filter(|v| v.key == binding || v.physical == physical)
@@ -457,7 +582,7 @@ async fn run(app: &AppHandle, j: &Job) -> Result<(), String> {
             Ok(t) => t,
             Err(e) => {
                 let safety = app.state::<crate::hardware_safety::HardwareSafetyState>();
-                if !safety.conflicts(&usb_resource(&j.physical)) {
+                if !safety.conflicts(&usb_resource(&j.physical)) && !safety.conflicts(&usb_resource(&j.binding)) {
                     return Err(e);
                 }
                 j.progress(app, None, &format!("等待底层任务状态 · {e}"));
@@ -537,6 +662,7 @@ mod tests {
                 Recipe {
                     name: name.into(),
                     model: name.into(),
+                    chip_model: None,
                     medium: "eMMC".into(),
                     kind: "openixcli".into(),
                     image: image.to_string_lossy().into_owned(),
@@ -558,6 +684,7 @@ mod tests {
                         ("V861".into(), name.into()),
                     ]),
                     factory_routes: BTreeMap::new(),
+                    observed_routes: BTreeMap::new(),
                     selected: "T113".into(),
                     enabled: true,
                     agent_flash: true,
@@ -569,6 +696,72 @@ mod tests {
         drop(state);
         station
     }
+    #[test]
+    fn shared_profiles_use_separate_consent_and_lock_only_the_selected_device() {
+        let path = "PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(9)#USB(1)";
+        assert_eq!(usb_resource(&format!("0:{path}")), usb_resource(&format!("location:{path}")));
+        let dir = tempfile::tempdir().unwrap();
+        let station = setup(&dir.path().join("db"), &dir.path().join("shared.img"));
+        let mut s = station.0.lock().unwrap();
+        let target = |path| {
+            serde_json::from_value::<devices::LiveTarget>(json!({
+                "key":path,"physical":path,"vid":1,"pid":2,"mode":"loader","chip":"T113"
+            }))
+            .unwrap()
+        };
+        let recipe = s.config.recipes["T113"].clone();
+        assert!(claim_device(&mut s, recipe.clone(), target("A"), None, "agent").is_err());
+        s.config.device_flash_grants.insert(recipe.name.clone());
+        s.config.ports.get_mut("A").unwrap().enabled = false;
+        assert!(claim_device(&mut s, recipe.clone(), target("A"), None, "agent").is_err());
+        let b = claim_device(&mut s, recipe.clone(), target("B"), None, "agent").unwrap();
+        assert_eq!(b.binding, "B");
+        assert!(claim_device(&mut s, recipe.clone(), target("B"), None, "manual").is_err());
+        assert!(claim(&mut s, "B", None, "agent", None).is_err());
+        let c = claim_device(&mut s, recipe, target("unregistered"), None, "agent").unwrap();
+        assert_eq!(c.physical, "unregistered");
+        assert!(!s.config.ports.contains_key("unregistered"));
+    }
+
+    #[test]
+    fn port_with_multiple_profiles_keeps_each_selector_and_local_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("station.sqlite");
+        let station = setup(&db, &dir.path().join("test.img"));
+        let mut s = station.0.lock().unwrap();
+        let mut second = s.config.recipes["T113"].clone();
+        second.name = "T113 Rescue".into();
+        s.config.recipes.insert(second.name.clone(), second);
+        let mut rk = s.config.recipes["V861"].clone();
+        rk.name = "RK3576".into();
+        rk.model = rk.name.clone();
+        rk.kind = "openrockcli".into();
+        s.config.recipes.insert(rk.name.clone(), rk);
+        let setup = || PortSetup {
+            name: "A".into(), recipe: "T113".into(), binding: "A".into(), enabled: false,
+            agent_flash: false, agent_bind: false, create_only: false,
+            additional_recipes: BTreeSet::from(["T113 Rescue".into(), "RK3576".into()]),
+        };
+        assert!(save_port(&mut s, setup(), "A".into()).is_err());
+        assert!(!s.config.ports["A"].routes.contains_key("T113 Rescue"));
+        s.config.ports.get_mut("A").unwrap().observed_routes.insert("RK3576".into(), "rk-selector".into());
+        save_port(&mut s, setup(), "A".into()).unwrap();
+        assert_eq!(s.config.ports["A"].selected, "T113");
+        s.busy.insert("A".into());
+        assert!(select_port_recipe(&mut s, "A", "RK3576").is_err());
+        s.busy.remove("A");
+        select_port_recipe(&mut s, "A", "RK3576").unwrap();
+        drop(s);
+        drop(station);
+        let station = Station::open(&db).unwrap();
+        let s = station.0.lock().unwrap();
+        let port = &s.config.ports["A"];
+        assert_eq!(port.routes.len(), 4);
+        assert_eq!(port.routes[&port.selected], "rk-selector");
+        assert_eq!(port.routes["T113 Rescue"], "A");
+        assert!(!port.enabled && !port.agent_flash && !port.agent_bind);
+    }
+
     #[test]
     fn manual_review_matches_recipe_and_physical_binding_at_claim_time() {
         let dir = tempfile::tempdir().unwrap();

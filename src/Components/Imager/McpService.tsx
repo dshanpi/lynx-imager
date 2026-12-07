@@ -105,8 +105,8 @@ function AgentConnection({
           在客户端填写连接地址，并将请求头设为 <code>Authorization: Bearer &lt;令牌&gt;</code>。
         </p>
         <p>
-          用 <code>lynx_ports</code> 查询板型、USB 烧录口和绑定的调试串口，用 <code>lynx_detect</code> 核对烧录设备，再用{' '}
-          <code>lynx_flash</code> 提交烧录。用 <code>lynx_job</code> 和返回的任务 ID 查询进度。
+            用 <code>lynx_ports</code> 查配置，再用 <code>lynx_detect</code> 按 product 列出在线设备。
+            选定一台后，把 product 和该设备的 target 交给 <code>lynx_flash</code>。用 <code>lynx_job</code> 查询进度。
         </p>
         <p><code>lynx_ports</code> 也会列出电源通道。开启电源控制并授权端口后，可用 <code>lynx_power</code> 上电或断电。</p>
         <p>
@@ -289,11 +289,13 @@ export function McpService({
             </div>
           )}
           <dl className="mcp-facts">
-            <dt>烧录端口</dt>
+            <dt>烧录授权</dt>
             <dd>
               <button onClick={onPorts} className="mcp-port-link">
                 {activity.data && !activity.error
-                  ? `${activity.data.authorizedPorts} 个已授权`
+                  ? activity.data.authorizedProducts
+                    ? `${activity.data.authorizedProducts} 个配置 · ${activity.data.authorizedPorts} 个固定口`
+                    : `${activity.data.authorizedPorts} 个已授权`
                   : '管理端口'}
                 <LynxIcon name="chevron-right" size={16} />
               </button>
@@ -437,14 +439,14 @@ function ActivityFeed({ activity, onHistory, onPorts }: FeedProps) {
               <p>
                 {!data
                   ? '正在同步本机烧录记录。'
-                  : !data.authorizedPorts
+                  : !data.authorizedPorts && !data.authorizedProducts
                     ? '在「端口管理」中授权后，Agent 即可使用对应的烧录端口。'
                     : ready
                       ? '收到任务后，这里会显示目标端口、烧录阶段和进度。'
                       : '启动本机服务后可接收 Agent 任务。'}
               </p>
             </div>
-            {data && !data.authorizedPorts && (
+            {data && !data.authorizedPorts && !data.authorizedProducts && (
               <button className="idle-ports" onClick={onPorts}>
                 管理端口 <LynxIcon name="chevron-right" size={16} />
               </button>
