@@ -53,16 +53,18 @@ fn port_for_change<'a>(s: &'a Inner, name: &str) -> Result<&'a Port, String> {
     Ok(port)
 }
 
-fn save_binding(
+pub(super) fn save_binding(
     s: &mut Inner,
     name: &str,
     physical: &str,
+    target: Option<&debug_boards::BoardTarget>,
     expected: Option<&PowerBinding>,
     binding: Option<PowerBinding>,
     devices: &[Value],
 ) -> Result<(), String> {
     let port = port_for_change(s, name)?;
-    if port.physical != physical || port.power.as_ref() != expected {
+    let board = port.target_board(target)?;
+    if port.physical != physical || board.power.as_ref() != expected {
         return Err("端口绑定已变化，请重新打开电源设置".into());
     }
     if let Some(b) = &binding {
@@ -70,17 +72,26 @@ fn save_binding(
         if expected.is_none_or(|e| e.controller_id != b.controller_id || e.gpio != b.gpio) {
             b.resolve(devices)?;
         }
-        if let Some((other, _)) = s.config.ports.iter().find(|(n, p)| {
-            n.as_str() != name
-                && p.power
-                    .as_ref()
-                    .is_some_and(|v| v.controller_id == b.controller_id && v.gpio == b.gpio)
-        }) {
-            return Err(format!("GPIO{} 已绑定到 {other}", b.gpio));
+        for (owner, port) in &s.config.ports {
+            for other in port.boards.values().flatten() {
+                if other.id != board.id
+                    && other
+                        .power
+                        .as_ref()
+                        .is_some_and(|v| v.controller_id == b.controller_id && v.gpio == b.gpio)
+                {
+                    return Err(format!("GPIO{} 已绑定到 {owner} / {}", b.gpio, other.name));
+                }
+            }
         }
     }
     let mut config = s.config.clone();
-    config.ports.get_mut(name).ok_or("烧录口已移除")?.power = binding;
+    config
+        .ports
+        .get_mut(name)
+        .unwrap()
+        .board_mut(&board.id)?
+        .power = binding;
     s.save(config)
 }
 
@@ -123,6 +134,7 @@ pub async fn station_bind_power(
     app: AppHandle,
     name: String,
     physical: String,
+    target: Option<debug_boards::BoardTarget>,
     expected: Option<PowerBinding>,
     binding: Option<PowerBinding>,
 ) -> Result<(), String> {
@@ -143,6 +155,7 @@ pub async fn station_bind_power(
             &mut *lock(&app)?,
             &name,
             &physical,
+            target.as_ref(),
             expected.as_ref(),
             binding,
             &devices,
@@ -152,15 +165,24 @@ pub async fn station_bind_power(
     .map_err(err)?
 }
 
-fn authorized<'a>(s: &'a Inner, name: &str, agent: bool) -> Result<&'a PowerBinding, String> {
+pub(super) fn authorized<'a>(
+    s: &'a Inner,
+    name: &str,
+    target: Option<&debug_boards::BoardTarget>,
+    agent: bool,
+) -> Result<&'a PowerBinding, String> {
     require_enabled(s)?;
     let port = port_for_change(s, name)?;
-    let binding = port.power.as_ref().ok_or("此端口未绑定电源")?;
+    let binding = port
+        .target_board(target)?
+        .power
+        .as_ref()
+        .ok_or("此调试板未绑定电源")?;
     if !port.enabled {
         return Err("此端口已停用".into());
     }
     if agent && !binding.agent_control {
-        return Err("此端口未授权 Agent 控制电源".into());
+        return Err("此调试板未授权 Agent 控制电源".into());
     }
     Ok(binding)
 }
@@ -170,22 +192,34 @@ pub async fn station_power(
     app: AppHandle,
     name: String,
     action: Action,
+    target: Option<debug_boards::BoardTarget>,
     expected: PowerBinding,
 ) -> Result<(), String> {
-    operate(app, name, action, Some(expected), None).await
+    operate(app, name, action, target, Some(expected), None).await
 }
 
 pub(super) async fn operate(
     app: AppHandle,
     name: String,
     action: Action,
+    target: Option<debug_boards::BoardTarget>,
     expected: Option<PowerBinding>,
     session: Option<CancellationToken>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _activity = state(&app).2.lock().map_err(err)?;
         let agent = session.is_some();
-        let binding = authorized(&*lock(&app)?, &name, agent)?.clone();
+        let (board_id, binding) = {
+            let s = lock(&app)?;
+            let binding = authorized(&s, &name, target.as_ref(), agent)?.clone();
+            (
+                s.config.ports[&name]
+                    .target_board(target.as_ref())?
+                    .id
+                    .clone(),
+                binding,
+            )
+        };
         if expected.as_ref().is_some_and(|e| *e != binding) {
             return Err("电源绑定已变化，请重新确认".into());
         }
@@ -214,7 +248,7 @@ pub(super) async fn operate(
             result: "authorized".into(),
             error_code: None,
             summary: "执行端口电源操作".into(),
-            metadata: json!({"action":action,"gpio":binding.gpio}),
+            metadata: json!({"action":action,"gpio":binding.gpio,"board":board_id,"target":target}),
         };
         audit::publish_required(&app, event.clone())?;
         let result = (|| {
@@ -227,7 +261,9 @@ pub(super) async fn operate(
             {
                 return Err("MCP 连接已关闭".into());
             }
-            if authorized(&s, &name, agent)? != &binding {
+            if authorized(&s, &name, target.as_ref(), agent)? != &binding
+                || s.config.ports[&name].target_board(target.as_ref())?.id != board_id
+            {
                 return Err("电源绑定已变化，请重新确认".into());
             }
             ch347::commands::write_bound_relay(&hw, index, &binding.controller_id, mask, high)
@@ -286,6 +322,7 @@ mod tests {
                 .ports
                 .insert(name.into(), serde_json::from_value(legacy.clone()).unwrap());
         }
+        debug_boards::initialize(&mut s.config);
         let devices = [json!({"index":0,"controllerId":"power-1"})];
         let b = PowerBinding {
             controller_id: "power-1".into(),
@@ -293,46 +330,69 @@ mod tests {
             active_high: true,
             agent_control: false,
         };
-        assert!(save_binding(&mut s, "A", "other", None, Some(b.clone()), &devices).is_err());
-        save_binding(&mut s, "A", "usb-a", None, Some(b.clone()), &devices).unwrap();
-        assert!(authorized(&s, "A", false).is_ok());
-        assert!(authorized(&s, "A", true).is_err());
-        assert!(save_binding(&mut s, "B", "usb-a", None, Some(b.clone()), &devices).is_err());
+        assert!(save_binding(&mut s, "A", "other", None, None, Some(b.clone()), &devices).is_err());
+        save_binding(&mut s, "A", "usb-a", None, None, Some(b.clone()), &devices).unwrap();
+        assert!(authorized(&s, "A", None, false).is_ok());
+        assert!(authorized(&s, "A", None, true).is_err());
+        assert!(save_binding(&mut s, "B", "usb-a", None, None, Some(b.clone()), &devices).is_err());
         let other = PowerBinding {
             gpio: 5,
             ..b.clone()
         };
-        save_binding(&mut s, "B", "usb-a", None, Some(other), &devices).unwrap();
+        save_binding(&mut s, "B", "usb-a", None, None, Some(other), &devices).unwrap();
         let granted = PowerBinding {
             agent_control: true,
             ..b.clone()
         };
-        save_binding(&mut s, "A", "usb-a", Some(&b), Some(granted.clone()), &[]).unwrap();
+        save_binding(
+            &mut s,
+            "A",
+            "usb-a",
+            None,
+            Some(&b),
+            Some(granted.clone()),
+            &[],
+        )
+        .unwrap();
         drop(s);
         drop(station);
         let station = Station::open(&path).unwrap();
         let mut s = station.0.lock().unwrap();
-        assert_eq!(authorized(&s, "A", true), Ok(&granted));
-        assert!(authorized(&s, "B", true).is_err());
+        assert_eq!(authorized(&s, "A", None, true), Ok(&granted));
+        assert!(authorized(&s, "B", None, true).is_err());
         assert_eq!(
             mcp::port_listing(&s, None)["ports"]["A"]["power"]["gpio"],
             4
         );
         s.config.power_control_enabled = false;
-        assert!(authorized(&s, "A", true).is_err());
-        assert!(authorized(&s, "A", false).is_err());
+        assert!(authorized(&s, "A", None, true).is_err());
+        assert!(authorized(&s, "A", None, false).is_err());
         assert!(!mcp::port_listing(&s, None)["powerControlEnabled"]
             .as_bool()
             .unwrap());
-        assert_eq!(s.config.ports["A"].power.as_ref(), Some(&granted));
+        assert_eq!(
+            s.config.ports["A"]
+                .target_board(None)
+                .unwrap()
+                .power
+                .as_ref(),
+            Some(&granted)
+        );
         s.config.power_control_enabled = true;
         s.busy.insert("A".into());
-        assert!(authorized(&s, "A", true).is_err());
+        assert!(authorized(&s, "A", None, true).is_err());
         s.busy.clear();
         s.config.ports.get_mut("A").unwrap().enabled = false;
-        assert!(authorized(&s, "A", true).is_err());
-        assert!(save_binding(&mut s, "A", "usb-a", Some(&b), None, &[]).is_err());
-        save_binding(&mut s, "A", "usb-a", Some(&granted), None, &[]).unwrap();
-        assert!(s.config.ports["A"].agent_flash && s.config.ports["A"].power.is_none());
+        assert!(authorized(&s, "A", None, true).is_err());
+        assert!(save_binding(&mut s, "A", "usb-a", None, Some(&b), None, &[]).is_err());
+        save_binding(&mut s, "A", "usb-a", None, Some(&granted), None, &[]).unwrap();
+        assert!(
+            s.config.ports["A"].agent_flash
+                && s.config.ports["A"]
+                    .target_board(None)
+                    .unwrap()
+                    .power
+                    .is_none()
+        );
     }
 }

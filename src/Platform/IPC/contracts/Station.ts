@@ -12,9 +12,18 @@ export interface StationRecipe {
   candidateId?: string;
   options: object;
 }
+export interface DebugBoard {
+  id: string;
+  name: string;
+  serial: SerialIdentity | null;
+  power: StationPowerBinding | null;
+}
+export interface BoardTarget {
+  product: string;
+  board: string;
+}
 export interface StationPort {
-  power?: StationPowerBinding;
-  serial?: SerialIdentity;
+  boards: Record<string, DebugBoard[]>;
   physical?: string;
   routes: Record<string, string>;
   observedRoutes?: Record<string, string>;
@@ -165,11 +174,12 @@ export interface StationCommands {
   >;
   station_port_enabled: IpcCommandSpec<{ name: string; enabled: boolean }, void>;
   station_port_select: IpcCommandSpec<{ name: string; recipe: string }, void>;
-  station_bind_serial: IpcCommandSpec<{ name: string; physical: string; serial: SerialIdentity | null }, void>;
+  station_debug_board: IpcCommandSpec<{ name: string; physical: string; product: string; label: string; remove?: string }, void>;
+  station_bind_serial: IpcCommandSpec<{ name: string; physical: string; target: BoardTarget; expected: SerialIdentity | null; serial: SerialIdentity | null }, void>;
   station_set_power_control: IpcCommandSpec<{ enabled: boolean }, void>;
   station_power_controllers: IpcCommandSpec<undefined, Ch347Device[]>;
-  station_bind_power: IpcCommandSpec<{ name: string; physical: string; expected: StationPowerBinding | null; binding: StationPowerBinding | null }, void>;
-  station_power: IpcCommandSpec<{ name: string; expected: StationPowerBinding; action: 'on' | 'off' }, void>;
+  station_bind_power: IpcCommandSpec<{ name: string; physical: string; target: BoardTarget; expected: StationPowerBinding | null; binding: StationPowerBinding | null }, void>;
+  station_power: IpcCommandSpec<{ name: string; target: BoardTarget; expected: StationPowerBinding; action: 'on' | 'off' }, void>;
   station_forget: IpcCommandSpec<{ name: string }, void>;
   station_jobs: IpcCommandSpec<{ filter: StationFilter }, StationJob[]>;
   station_flash: IpcCommandSpec<

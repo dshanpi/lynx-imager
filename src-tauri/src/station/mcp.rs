@@ -60,6 +60,8 @@ struct Scan {
 #[serde(deny_unknown_fields)]
 struct PortPower {
     port: String,
+    product: Option<String>,
+    board: Option<String>,
     action: power::Action,
 }
 
@@ -117,7 +119,7 @@ impl FlashMcp {
 
     #[tool(
         name = "lynx_ports",
-        description = "Look up each board's configured model, USB flash port, debug serial port and LYNX Power relay. serial and power are null when unbound. lynx_power requires powerControlEnabled and the individual power.agentControl grant. Power bindings do not measure board supply voltage."
+        description = "Read ports[port].boards[product] to find each board id, serial status and power channel. serial and power are null when unbound. lynx_power requires powerControlEnabled and the individual power.agentControl grant. Power bindings do not measure board supply voltage."
     )]
     async fn ports(&self) -> Result<String, String> {
         let app = self.app.clone();
@@ -126,7 +128,7 @@ impl FlashMcp {
                 .config
                 .ports
                 .values()
-                .any(|p| p.serial.is_some());
+                .any(|p| p.boards.values().flatten().any(|b| b.serial.is_some()));
             let available = if has_serial {
                 crate::serial::commands::serial_list_ports(app.clone()).ok()
             } else {
@@ -167,14 +169,20 @@ impl FlashMcp {
     }
     #[tool(
         name = "lynx_power",
-        description = "Switch the named port's locally bound LYNX Power relay on or off. Requires this enabled port's separate power grant. Success acknowledges the GPIO command. Look up the port with lynx_ports first.",
+        description = "Switch one board's power channel. Use lynx_ports to look up the port, product and board ID. The port must be enabled and that board's power binding must grant agentControl. A port alone is accepted only for a single board. Success acknowledges the GPIO command.",
         annotations(read_only_hint = false, destructive_hint = true)
     )]
     async fn power(&self, Parameters(req): Parameters<PortPower>) -> Result<String, String> {
+        let target = match (req.product, req.board) {
+            (Some(product), Some(board)) => Some(debug_boards::BoardTarget { product, board }),
+            (None, None) => None,
+            _ => return Err("请同时指定 product 和 board".into()),
+        };
         power::operate(
             self.app.clone(),
             req.port.clone(),
             req.action,
+            target,
             None,
             Some(self.lifetime.clone()),
         )
@@ -251,13 +259,21 @@ pub(super) fn port_listing(
     available: Option<&[crate::serial::commands::SerialPortInfo]>,
 ) -> Value {
     let ports = s.config.ports.iter().map(|(name, p)| {
+        let boards: BTreeMap<_, _> = p.boards.iter().map(|(product, group)| {
+            (product, group.iter().map(|b| json!({
+                "id":b.id, "name":b.name, "power":b.power,
+                "serial":b.serial.as_ref().map(|s| serial_binding::report(s, available))
+            })).collect::<Vec<_>>())
+        }).collect();
+        let single = p.target_board(None).ok();
         (name, json!({
             "model": s.config.recipes.get(&p.selected).map(|r| &r.model),
             "physical": p.physical, "routes": p.routes, "selected": p.selected,
             "pendingProducts": p.observed_routes.keys().collect::<Vec<_>>(),
             "enabled": p.enabled, "agentFlash": p.agent_flash, "agentBind": p.agent_bind,
-            "power": p.power,
-            "serial": p.serial.as_ref().map(|serial| serial_binding::report(serial, available))
+            "boards": boards,
+            "power": single.and_then(|b| b.power.as_ref()),
+            "serial": single.and_then(|b| b.serial.as_ref()).map(|serial| serial_binding::report(serial, available))
         }))
     }).collect::<BTreeMap<_, _>>();
     json!({"ports":ports,"powerControlEnabled":s.config.power_control_enabled,"busy":s.busy,"batch":s.batch,"products":s.config.recipes.values().map(|r|json!({"name":r.name,"model":r.model,"medium":r.medium,"backend":r.kind,"deviceFlashGranted":s.config.device_flash_grants.contains(&r.name)})).collect::<Vec<_>>()})

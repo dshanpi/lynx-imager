@@ -1,10 +1,12 @@
 pub(crate) mod batch;
+pub(crate) mod debug_boards;
 pub(crate) mod execute;
 pub(crate) mod devices;
 pub(crate) mod maintenance;
 pub(crate) mod mcp;
 pub(crate) mod online;
 pub(crate) mod power;
+mod recipe_profiles;
 pub(crate) mod serial_binding;
 pub(crate) mod single;
 mod topology;
@@ -42,6 +44,9 @@ pub struct Recipe {
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Port {
+    #[serde(default)]
+    boards: BTreeMap<String, Vec<debug_boards::DebugBoard>>,
+    // Pre-multi-board data is consumed when the station opens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     power: Option<power::PowerBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -91,6 +96,8 @@ struct Config {
     usb_recipes_migrated: bool,
     #[serde(default)]
     wizard_usb_recipes: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    named_recipes: BTreeSet<String>,
     recipes: BTreeMap<String, Recipe>,
     ports: BTreeMap<String, Port>,
     #[serde(default)]
@@ -164,7 +171,13 @@ impl Station {
             last_rejection: None,
         };
         let mut config = inner.config.clone();
-        if single::associate_pending(&mut config) {
+        let merged = recipe_profiles::merge_duplicates(&mut config, &inner.db, path).unwrap_or_else(|e| {
+            log::warn!("Could not consolidate flash profiles: {e}");
+            config = inner.config.clone();
+            false
+        });
+        let associated = single::associate_pending(&mut config);
+        if debug_boards::initialize(&mut config) || associated || merged {
             inner.save(config)?;
         }
         Ok(Self(
@@ -181,7 +194,8 @@ fn lock(app: &AppHandle) -> Result<MutexGuard<'_, Inner>, String> {
     state(app).0.lock().map_err(err)
 }
 impl Inner {
-    fn save(&mut self, c: Config) -> Result<(), String> {
+    fn save(&mut self, mut c: Config) -> Result<(), String> {
+        debug_boards::initialize(&mut c);
         self.db
             .execute(
                 "INSERT OR REPLACE INTO settings VALUES(1,?)",
@@ -402,6 +416,7 @@ pub fn station_recipe(
         }
     }
     c.templates.remove(&recipe.name);
+    c.named_recipes.insert(recipe.name.clone());
     if let Some(t) = saved {
         c.templates.insert(recipe.name.clone(), t);
     }

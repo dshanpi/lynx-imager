@@ -183,7 +183,7 @@ export function StationPanel({
           <h1>{titles[mode]}</h1>
           {mode === 'ports' && (
             <p className="ports-purpose">
-              同一端口成功烧录相同芯片型号后，会自动关联本次配置。可在表中切换配置。
+              同一端口烧录相同芯片后会自动关联配置。每份配置可添加多块调试板，分别绑定串口和电源。
             </p>
           )}
         </div>
@@ -193,7 +193,7 @@ export function StationPanel({
           {error || pollError}
         </p>
       )}
-      {message && (
+      {mode !== 'ports' && message && (
         <p className="station-message" role="status">
           {message}
         </p>
@@ -225,6 +225,7 @@ export function StationPanel({
           />
         )}
       </fieldset>
+      {mode === 'ports' && message && <p className="station-message" role="status">{message}</p>}
     </section>
   );
 }

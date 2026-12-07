@@ -108,7 +108,7 @@ function AgentConnection({
             用 <code>lynx_ports</code> 查配置，再用 <code>lynx_detect</code> 按 product 列出在线设备。
             选定一台后，把 product 和该设备的 target 交给 <code>lynx_flash</code>。用 <code>lynx_job</code> 查询进度。
         </p>
-        <p><code>lynx_ports</code> 也会列出电源通道。开启电源控制并授权端口后，可用 <code>lynx_power</code> 上电或断电。</p>
+        <p><code>lynx_ports</code> 会按配置列出每块板的串口和电源。用 <code>lynx_power</code> 指定 port、product 和 board，可操作已授权板子的电源。</p>
         <p>
           开发板还没进入下载模式时，调用 <code>lynx_boot_mode_guide</code>{' '}
           查询对应芯片的串口和按键步骤。

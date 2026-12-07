@@ -504,7 +504,7 @@ async fn watch(app: AppHandle, id: String, recipe: Recipe) {
             }
         };
         for name in starts {
-            if let Err(error) = execute::submit(&app, &name, None, "factory", Some(&id)) {
+            if let Err(error) = execute::submit(&app, &name, None, "factory", Some((&id, &recipe))) {
                 if let Ok(mut s) = lock(&app) {
                     if let Some(slot) = s
                         .batch

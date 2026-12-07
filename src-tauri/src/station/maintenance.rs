@@ -143,6 +143,7 @@ fn clear_data(station: &mut Inner, workbench: &Path, scope: ClearScope) -> Resul
     }
     if scope == ClearScope::All {
         config.recipes.clear();
+        config.named_recipes.clear();
         config.wizard_usb_recipes.clear();
         config.templates.clear();
         config.last_product.clear();

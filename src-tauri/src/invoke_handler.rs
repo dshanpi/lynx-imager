@@ -18,6 +18,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         crate::station::station_port,
         crate::station::station_port_enabled,
         crate::station::station_port_select,
+        crate::station::debug_boards::station_debug_board,
         crate::station::serial_binding::station_bind_serial,
         crate::station::power::station_set_power_control,
         crate::station::power::station_power_controllers,

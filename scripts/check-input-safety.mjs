@@ -63,6 +63,9 @@ const reviewedFocusCounts = new Map([
   ['src/Components/Imager/TargetPicker.tsx', 1],
   // Opening the port editor from the list moves keyboard focus to its heading.
   ['src/Components/Imager/PortPanel.tsx', 1],
+  // Opening a board binding popover focuses its field or panel. Explicit dismissal
+  // returns focus to its enabled trigger only if the user has not focused another control.
+  ['src/Components/Imager/PortBindingPopover.tsx', 2],
   // Opening an inspector, clicking Back or pressing Escape inside it transfers focus once.
   ['src/Components/Imager/SystemImageReview.tsx', 1],
 ]);

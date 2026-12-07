@@ -3,6 +3,7 @@ import { confirm } from '@tauri-apps/plugin-dialog';
 import { LynxIcon } from '../../CoreUI';
 import { invokeCommand } from '../../Platform/IPC';
 import type {
+  BoardTarget,
   StationCandidate,
   StationPort,
   StationPowerBinding,
@@ -10,9 +11,8 @@ import type {
 import { formatErrorMessage } from '../../Utils';
 import { batchFileName } from './BatchRecipeForm';
 import type { PanelProps } from './StationPanel';
-import { SerialBindingForm } from './SerialBindingForm';
-import { PowerBindingForm } from './PowerBindingForm';
-import { stationPortLabel } from './stationPortLabel';
+import { debugBoardLabel, stationPortLabel } from './stationPortLabel';
+import { AddDebugBoard, DebugBoardList } from './DebugBoardList';
 import './PortPanel.css';
 
 const portStatus = {
@@ -39,8 +39,6 @@ export function PortPanel({
   onSetPowerControl: (enabled: boolean) => Promise<void>;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
-  const [serialEditor, setSerialEditor] = useState<string | null>(null);
-  const [powerEditor, setPowerEditor] = useState<string | null>(null);
   const [pendingPowerControl, setPendingPowerControl] = useState<boolean | null>(null);
   const [powerControlError, setPowerControlError] = useState('');
   const [sendingPower, setSendingPower] = useState(false);
@@ -51,25 +49,24 @@ export function PortPanel({
     setPowerControlError('');
     try {
       await onSetPowerControl(enabled);
-      if (!enabled) setPowerEditor(null);
     } catch (e) {
       setPowerControlError(formatErrorMessage(e));
     } finally {
       setPendingPowerControl(null);
     }
   }
-  async function sendPower(name: string, expected: StationPowerBinding, action: 'on' | 'off') {
+  async function sendPower(name: string, target: BoardTarget, context: string, expected: StationPowerBinding, action: 'on' | 'off') {
     setSendingPower(true);
     try {
       if (
         action === 'off' &&
-        !(await confirm('断开「' + stationPortLabel(name) + '」GPIO' + expected.gpio + ' 的电源？', {
+        !(await confirm('断开「' + context + '」GPIO' + expected.gpio + ' 的电源？', {
           title: '确认断电',
           kind: 'warning',
         }))
       )
         return false;
-      await invokeCommand('station_power', { name, expected, action });
+      await invokeCommand('station_power', { name, target, expected, action });
       return true;
     } finally {
       setSendingPower(false);
@@ -94,7 +91,7 @@ export function PortPanel({
           <h2 id="ports-list-title">
             烧录端口 <small>{entries.length} 个</small>
           </h2>
-          <label className="ports-power-toggle" title="启用后可单独操作各端口的上电、断电。关闭后保留绑定并释放控制器。">
+          <label className="ports-power-toggle" title="启用后可分别控制每块板的电源。关闭后保留绑定并释放控制器。">
             电源控制
             <input
               type="checkbox"
@@ -140,7 +137,7 @@ export function PortPanel({
               <span>烧录配置</span>
               <span>调试串口</span>
               <span>电源</span>
-              <span>Agent 权限</span>
+              <span>Agent 端口权限</span>
               <span>操作</span>
             </div>
             <ul className="ports-rows">
@@ -151,6 +148,7 @@ export function PortPanel({
                 const boundRecipes = Object.keys(port.routes);
                 const factoryRecipes = Object.keys(port.factoryRoutes ?? {});
                 const pendingRecipes = Object.keys(port.observedRoutes ?? {});
+                const boards = port.boards?.[port.selected] ?? [];
                 const action = port.enabled ? '停用' : '启用';
                 return (
                   <li key={name} className="ports-row">
@@ -165,48 +163,36 @@ export function PortPanel({
                         </span>
                       </div>
                     </div>
-                    <div className="port-current">
-                      {boundRecipes.length > 1 || (boundRecipes.length === 1 && boundRecipes[0] !== port.selected) ? (
-                        <>
-                          <small>已绑定 {boundRecipes.length} 份 · 当前使用</small>
-                          <select className="port-current-select" aria-label={label + ' 的当前烧录配置'}
-                            value={port.selected} disabled={busy || inUse}
-                            onChange={(event) => {
-                              const recipe = event.target.value;
-                              void run(() => invokeCommand('station_port_select', { name, recipe }));
-                            }}>
-                            {!boundRecipes.includes(port.selected) && <option value={port.selected}>选择配置</option>}
-                            {boundRecipes.map((n) => <option key={n}>{n}</option>)}
-                          </select>
-                        </>
-                      ) : <strong>{port.selected || (factoryRecipes.length ? '仅批量烧录' : '尚未设置')}</strong>}
-                      {!port.selected && factoryRecipes.length > 0 && (
-                        <small>{factoryRecipes.join('、')}</small>
-                      )}
-                      {pendingRecipes.length > 0 && (
-                        <small>待绑定：{pendingRecipes.join('、')}</small>
-                      )}
+                    <div className="port-config-cell">
+                      <div className="port-current">
+                        {boundRecipes.length > 1 || (boundRecipes.length === 1 && boundRecipes[0] !== port.selected) ? (
+                          <>
+                            <small>已绑定 {boundRecipes.length} 份 · 当前使用</small>
+                            <select className="port-current-select" aria-label={label + ' 的当前烧录配置'}
+                              value={port.selected} disabled={busy || inUse}
+                              onChange={(event) => {
+                                const recipe = event.target.value;
+                                void run(() => invokeCommand('station_port_select', { name, recipe }));
+                              }}>
+                              {!boundRecipes.includes(port.selected) && <option value={port.selected}>选择配置</option>}
+                              {boundRecipes.map((n) => <option key={n}>{n}</option>)}
+                            </select>
+                          </>
+                        ) : <strong>{port.selected || (factoryRecipes.length ? '仅批量烧录' : '尚未设置')}</strong>}
+                        {!port.selected && factoryRecipes.length > 0 && (
+                          <small>{factoryRecipes.join('、')}</small>
+                        )}
+                        {pendingRecipes.length > 0 && (
+                          <small>待绑定：{pendingRecipes.join('、')}</small>
+                        )}
+                      </div>
+                      <AddDebugBoard key={port.selected} name={name} port={port} busy={busy || inUse} run={run} />
                     </div>
-                    <div className="port-serial">
-                      <button
-                        type="button"
-                        aria-label={label + ' 的调试串口：' + (port.serial?.port || '未绑定')}
-                        aria-expanded={serialEditor === name}
-                        disabled={busy || inUse}
-                        onClick={() => { setPowerEditor(null); setSerialEditor(serialEditor === name ? null : name); }}
-                      >
-                        {port.serial?.port || '绑定串口'}
-                      </button>
-                    </div>
-                    <div className="port-power">
-                      <button type="button"
-                        disabled={busy || inUse || pendingPowerControl !== null || !data.powerControlEnabled}
-                        aria-label={label + ' 的电源：' + (port.power ? 'GPIO' + port.power.gpio : '未绑定')}
-                        aria-expanded={data.powerControlEnabled && powerEditor === name}
-                        onClick={() => { setSerialEditor(null); setPowerEditor(powerEditor === name ? null : name); }}>
-                        {port.power ? 'GPIO' + port.power.gpio : '绑定电源'}
-                      </button>
-                    </div>
+                    <DebugBoardList key={JSON.stringify([name, port.selected])}
+                      name={name} port={port} boards={boards} busy={busy || inUse}
+                      powerEnabled={data.powerControlEnabled && pendingPowerControl === null}
+                      data={data} run={run} sendingPower={sendingPower} onPower={sendPower}
+                    />
                     <div className="port-permissions">
                       {port.agentFlash && (
                         <span data-granted={port.enabled}>
@@ -214,10 +200,19 @@ export function PortPanel({
                         </span>
                       )}
                       {port.agentBind && <span data-granted>允许换配置</span>}
-                      {port.power?.agentControl && <span data-granted={port.enabled && data.powerControlEnabled}>
-                        {port.enabled && data.powerControlEnabled ? '允许控电' : '控电已暂停'}
-                      </span>}
-                      {!port.agentFlash && !port.agentBind && !port.power?.agentControl && <span>未授权</span>}
+                      {!port.agentFlash && !port.agentBind && <span>未授权烧录</span>}
+                      {boards.map((board) => {
+                        if (!board.power) return null;
+                        const paused = !port.enabled || !data.powerControlEnabled;
+                        const granted = !paused && board.power.agentControl;
+                        const status = paused ? '控电已暂停' : granted ? '允许控制电源' : '仅手动控电';
+                        const boardName = boards.length > 1 ? debugBoardLabel(board.name) : undefined;
+                        return (
+                          <span key={board.id} data-granted={granted} title={granted ? boardName : undefined}>
+                            {boardName && !granted && boardName + ' · '}{status}
+                          </span>
+                        );
+                      })}
                     </div>
                     <div className="port-row-actions">
                       <button
@@ -246,28 +241,6 @@ export function PortPanel({
                         <LynxIcon name="chevron-right" size={16} />
                       </button>
                     </div>
-                    {serialEditor === name && (
-                      <SerialBindingForm
-                        key={port.physical}
-                        name={name}
-                        data={data}
-                        busy={busy || inUse}
-                        run={run}
-                        onClose={() => setSerialEditor(null)}
-                      />
-                    )}
-                    {data.powerControlEnabled && powerEditor === name && (
-                      <PowerBindingForm
-                        key={JSON.stringify([port.physical, port.power])}
-                        name={name}
-                        data={data}
-                        busy={busy || inUse || pendingPowerControl !== null}
-                        run={run}
-                        sendingPower={sendingPower}
-                        onPower={sendPower}
-                        onClose={() => setPowerEditor(null)}
-                      />
-                    )}
                   </li>
                 );
               })}

@@ -2,7 +2,7 @@ import { stationPortLabel } from './stationPortLabel';
 import { useId, useState } from 'react';
 import { LynxIcon } from '../../CoreUI';
 import { invokeCommand } from '../../Platform/IPC';
-import type { StationPowerBinding } from '../../Platform/IPC/contracts/Station';
+import type { BoardTarget, DebugBoard, StationPowerBinding } from '../../Platform/IPC/contracts/Station';
 import { formatErrorMessage } from '../../Utils';
 import type { PanelProps } from './StationPanel';
 
@@ -14,6 +14,9 @@ function scan() {
 
 export function PowerBindingForm({
   name,
+  board,
+  product,
+  context,
   data,
   busy,
   run,
@@ -22,47 +25,57 @@ export function PowerBindingForm({
   onClose,
 }: PanelProps & {
   name: string;
+  board: DebugBoard;
+  product: string;
+  context: string;
   sendingPower: boolean;
-  onPower: (name: string, binding: StationPowerBinding, action: 'on' | 'off') => Promise<boolean>;
+  onPower: (name: string, target: BoardTarget, context: string, binding: StationPowerBinding, action: 'on' | 'off') => Promise<boolean>;
   onClose: () => void;
 }) {
   const port = data.ports[name];
-  const saved = port.power ?? null;
+  const saved = board.power;
+  const target = { product, board: board.id };
   const fieldId = useId();
   const [controller, setController] = useState(saved?.controllerId ?? '');
   const [gpio, setGpio] = useState<number | ''>(saved?.gpio ?? '');
   const [activeHigh, setActiveHigh] = useState(saved?.activeHigh ?? true);
   const [grant, setGrant] = useState(saved?.agentControl ?? true);
   const [scanned, setScanned] = useState(false);
-  const [rows, setRows] = useState<Awaited<ReturnType<typeof scan>>>([]);
+  const [controllers, setControllers] = useState<Awaited<ReturnType<typeof scan>>>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [command, setCommand] = useState('');
   async function detect() {
     setLoading(true);
     setError('');
+    let available: typeof controllers = [];
     try {
-      setRows(await scan());
+      const rows = await scan();
+      available = rows.filter((r) =>
+        r.controllerId && rows.filter((other) => other.controllerId === r.controllerId).length === 1
+      ).sort((a, b) => a.index - b.index);
     } catch (e) {
-      setRows([]);
       setError(formatErrorMessage(e));
-    } finally {
-      setScanned(true);
-      setLoading(false);
     }
+    const next = available.some((r) => r.controllerId === controller)
+      ? controller
+      : saved?.controllerId ?? available[0]?.controllerId ?? '';
+    if (next !== controller) {
+      setController(next);
+      setGpio(saved && next === saved.controllerId ? saved.gpio : '');
+    }
+    setControllers(available);
+    setScanned(true);
+    setLoading(false);
   }
-  const controllers = rows.filter(
-    (r) =>
-      r.controllerId && rows.filter((other) => other.controllerId === r.controllerId).length === 1
-  );
   const present = controllers.some((r) => r.controllerId === controller);
   const sameChannel = saved?.controllerId === controller && saved?.gpio === gpio;
   const dirty = !sameChannel || saved?.activeHigh !== activeHigh || saved?.agentControl !== grant;
   const canSwitchPower = port.enabled && !dirty && (!scanned || present) && !loading && !sendingPower;
   const taken = (pin: number) =>
-    Object.entries(data.ports).some(
-      ([owner, p]) => owner !== name && p.power?.controllerId === controller && p.power.gpio === pin
-    );
+    Object.values(data.ports).some((port) => Object.values(port.boards ?? {}).some((boards) =>
+      boards.some((other) => other.id !== board.id && other.power?.controllerId === controller && other.power.gpio === pin)
+    ));
 
   function save(unbind = false) {
     if (!unbind && gpio === '') return;
@@ -70,6 +83,7 @@ export function PowerBindingForm({
       async () => {
         await invokeCommand('station_bind_power', {
           name,
+          target,
           physical: port.physical ?? '',
           expected: saved,
           binding:
@@ -86,7 +100,7 @@ export function PowerBindingForm({
     if (!saved || !canSwitchPower) return;
     setError('');
     try {
-      if (await onPower(name, saved, action))
+      if (await onPower(name, target, context, saved, action))
         setCommand(action === 'on' ? '已发送上电指令' : '已发送断电指令');
     } catch (e) {
       setCommand('');
@@ -102,16 +116,18 @@ export function PowerBindingForm({
             <select
               id={fieldId}
               value={controller}
+              disabled={loading}
               onChange={(e) => {
                 setController(e.target.value);
                 setGpio('');
               }}
             >
-              <option value="">
+              <option value="" disabled>
                 {loading
                   ? '正在检测…'
-                  : controllers.length || !scanned
-                    ? '选择控制器'
+                  : !scanned
+                    ? '点击检测控制器'
+                    : controllers.length ? '选择控制器'
                     : `未检测到 ${controllerName}`}
               </option>
               {saved && !controllers.some((r) => r.controllerId === saved.controllerId) && (
@@ -142,7 +158,7 @@ export function PowerBindingForm({
           <legend>电源通道</legend>
           <div className="port-power-pins">
             {[4, 5, 6, 7].map((pin) => (
-              <label key={pin} title={taken(pin) ? '此通道已绑定到其他端口' : undefined}>
+              <label key={pin} title={taken(pin) ? '此通道已绑定到其他调试板' : undefined}>
                 <input
                   type="radio"
                   name={fieldId + '-gpio'}
@@ -171,38 +187,16 @@ export function PowerBindingForm({
           {error}
         </p>
       )}
-      <div className="port-power-footer">
-        <label className="port-power-grant">
-          <input
-            className="mcp-switch"
-            type="checkbox"
-            role="switch"
-            checked={grant}
-            onChange={(e) => setGrant(e.target.checked)}
-          />
-          允许 Agent 控制此口电源
-        </label>
-        <div className="port-power-actions">
-          {saved && (
-            <button type="button" className="port-power-unbind" disabled={sendingPower} onClick={() => save(true)}>
-              解除电源绑定
-            </button>
-          )}
-          <button type="button" onClick={onClose}>
-            关闭
-          </button>
-          <button
-            type="button"
-            className="station-primary"
-            disabled={
-              sendingPower || !dirty || !controller || gpio === '' || taken(gpio) || (!present && !sameChannel)
-            }
-            onClick={() => save()}
-          >
-            保存绑定
-          </button>
-        </div>
-      </div>
+      <label className="port-power-grant">
+        <input
+          className="mcp-switch"
+          type="checkbox"
+          role="switch"
+          checked={grant}
+          onChange={(e) => setGrant(e.target.checked)}
+        />
+        允许 Agent 控制此板电源
+      </label>
       {saved && (
         <div className="port-power-manual" role="group" aria-label="手动供电">
           <span>手动供电</span>
@@ -215,6 +209,15 @@ export function PowerBindingForm({
           {command && <span role="status">{command}</span>}
         </div>
       )}
+      <footer className="port-binding-actions">
+        {saved && <button type="button" className="port-binding-unbind" disabled={sendingPower} onClick={() => save(true)}>
+          解除电源绑定
+        </button>}
+        <button type="button" onClick={onClose}>关闭</button>
+        <button type="button" className="station-primary"
+          disabled={loading || sendingPower || !dirty || !controller || gpio === '' || taken(gpio) || (!present && !sameChannel)}
+          onClick={() => save()}>保存绑定</button>
+      </footer>
     </fieldset>
   );
 }

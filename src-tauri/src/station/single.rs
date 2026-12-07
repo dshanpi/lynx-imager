@@ -123,7 +123,7 @@ impl SuccessfulBinding {
 
     fn insert(self, config: &mut Config, source: PortEvidence) -> bool {
         let usb = self.recipe.kind != "card";
-        let (name, saved) = save_recipe(config, self.recipe, self.template);
+        let (name, saved) = save_recipe(config, self.recipe, self.template, source);
         let first_usb_use = usb && config.wizard_usb_recipes.insert(name.clone());
         let linked = record_port(config, &name, &self.physical, &self.binding, source);
         saved || first_usb_use || linked
@@ -145,7 +145,7 @@ impl SuccessfulBinding {
 }
 
 impl Recipe {
-    fn platform_model(&self) -> Option<&str> {
+    pub(super) fn platform_model(&self) -> Option<&str> {
         if let Some(chip) = self
             .chip_model
             .as_deref()
@@ -316,59 +316,27 @@ fn save_recipe(
     config: &mut Config,
     mut recipe: Recipe,
     template: Option<SavedFlasher>,
+    source: PortEvidence,
 ) -> (String, bool) {
-    let mut matched = None;
-    for existing in config.recipes.values() {
-        recipe.name.clone_from(&existing.name);
-        if config.templates.get(&existing.name) != template.as_ref() {
-            continue;
-        }
-        if matches!((recipe.platform_model(), existing.platform_model()), (Some(a), Some(b)) if !a.eq_ignore_ascii_case(b))
-        {
-            continue;
-        }
-        let mut comparable = recipe.clone();
-        comparable.chip_model.clone_from(&existing.chip_model);
-        if *existing == comparable {
-            matched = Some(existing.name.clone());
-            break;
-        }
-        // Wizard device IDs and the reviewed target key describe the USB connection.
-        // Retain every other input, and keep published firmware candidates scoped.
-        if recipe.kind != "card"
-            && recipe.candidate_id.is_none()
-            && existing.candidate_id.is_none()
-            && (config.wizard_usb_recipes.contains(&existing.name)
-                || config
-                    .ports
-                    .values()
-                    .any(|port| port.recorded_binding(&existing.name).is_some()))
-        {
-            let normalize = |r: &Recipe| {
-                let mut r = r.clone();
-                r.device_id = None;
-                if let Some(setup) = r
-                    .options
-                    .get_mut("vendorSetup")
-                    .and_then(Value::as_object_mut)
-                {
-                    setup.remove("targetKey");
-                }
-                r
-            };
-            if normalize(existing) == normalize(&comparable) {
-                matched = Some(existing.name.clone());
-                break;
-            }
-        }
-    }
+    let matched = config.recipes.values().find(|existing| {
+        let exact_selection = existing.image == recipe.image
+            && existing.device_id == recipe.device_id
+            && existing.options == recipe.options;
+        config.templates.get(&existing.name) == template.as_ref()
+            && existing.same_flash_settings(&recipe)
+            && (config.automatic_recipe(existing) || exact_selection)
+    }).map(|r| r.name.clone());
     if let Some(name) = matched {
         let stored = config.recipes.get_mut(&name).expect("matched recipe");
         let enriched = stored.chip_model.is_none() && recipe.chip_model.is_some();
+        let mut changed = enriched;
+        if source == PortEvidence::LiveFlash && stored.candidate_id.is_none() {
+            changed |= stored.use_successful_image(&recipe.image, &recipe.options);
+        }
         if enriched {
             stored.chip_model = recipe.chip_model;
         }
-        return (name, enriched);
+        return (name, changed);
     }
     let base = format!("{} · {}", recipe.model, recipe.medium);
     let name = available_name(&base, &config.recipes);
@@ -380,15 +348,18 @@ fn save_recipe(
     (name, true)
 }
 
-fn available_name<T>(base: &str, entries: &BTreeMap<String, T>) -> String {
+pub(super) fn name_base(base: &str) -> String {
     // Stay within both station name limits, including a possible numeric suffix.
-    let base: String = base
-        .chars()
+    base.chars()
         .scan(0, |bytes, ch| {
             *bytes += ch.len_utf8();
             (*bytes <= 85).then_some(ch)
         })
-        .collect();
+        .collect()
+}
+
+fn available_name<T>(base: &str, entries: &BTreeMap<String, T>) -> String {
+    let base = name_base(base);
     if !entries.contains_key(&base) {
         return base;
     }
@@ -643,6 +614,85 @@ mod tests {
     }
 
     #[test]
+    fn successful_image_replaces_default_only_for_the_same_flash_settings() {
+        let mut c = Config::default();
+        let first = || sample("socket", "key", "RK3576");
+        first().insert(&mut c, PortEvidence::LiveFlash);
+        let mut next = first();
+        next.recipe.image = "new.img".into();
+        assert!(next.insert(&mut c, PortEvidence::LiveFlash));
+        assert_eq!(c.recipes.len(), 1);
+        let name = "RK3576 · eMMC";
+        assert_eq!(c.recipes[name].image, "new.img");
+        first().insert(&mut c, PortEvidence::LegacyFlash);
+        assert_eq!(c.recipes[name].image, "new.img");
+        for (key, value) in [("mode", "partition"), ("loaderPath", "other.bin")] {
+            let mut distinct = first();
+            distinct.recipe.options[key] = json!(value);
+            distinct.insert(&mut c, PortEvidence::LiveFlash);
+        }
+        let mut sd = first();
+        sd.recipe.medium = "SD".into();
+        sd.insert(&mut c, PortEvidence::LiveFlash);
+        assert_eq!(c.recipes.len(), 4);
+        assert_eq!(c.recipes[name].image, "new.img");
+    }
+
+    #[test]
+    fn legacy_image_variants_merge_using_success_history_and_keep_board_wiring() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("station.sqlite");
+        let base = "RK3576 · eMMC";
+        let alias = "RK3576 · eMMC (2)";
+        {
+            let station = Station::open(&path).unwrap();
+            let mut s = station.0.lock().unwrap();
+            let mut c = Config::default();
+            sample("socket", "key", "RK3576").insert(&mut c, PortEvidence::LiveFlash);
+            let mut second = c.recipes[base].clone();
+            second.name = alias.into();
+            second.image = "new.img".into();
+            c.recipes.insert(alias.into(), second);
+            c.wizard_usb_recipes.insert(alias.into());
+            c.device_flash_grants.insert(alias.into());
+            c.last_product = alias.into();
+            let port = c.ports.values_mut().next().unwrap();
+            port.selected = alias.into();
+            port.routes.insert(alias.into(), "key".into());
+            port.factory_routes.insert(alias.into(), "key".into());
+            port.boards = serde_json::from_value(json!({
+                (base): [{"id":"a","name":"板 1","serial":{"port":"COM2","vid":1,"pid":2,"serialNumber":"s"}}],
+                (alias): [{"id":"b","name":"板 1","power":{"controllerId":"hub","gpio":7,"activeHigh":true,"agentControl":false}}]
+            })).unwrap();
+            s.save(c).unwrap();
+            for (product, image, status, time) in [(alias, "new.img", "success", 20), (base, "system.img", "success", 30), (alias, "new.img", "failed", 40)] {
+                s.db.execute("INSERT INTO jobs(id,port,product,actor,image,started,finished,status) VALUES(?1,'A',?2,'manual',?3,0,?1,?4)",
+                    rusqlite::params![time, product, image, status]).unwrap();
+            }
+        }
+        for _ in 0..2 {
+            let station = Station::open(&path).unwrap();
+            let s = station.0.lock().unwrap();
+            let c = &s.config;
+            assert_eq!(c.recipes.len(), 1);
+            assert_eq!(c.recipes[base].image, "system.img");
+            assert_eq!(c.last_product, base);
+            assert!(c.device_flash_grants.contains(base) && !c.device_flash_grants.contains(alias));
+            let p = c.ports.values().next().unwrap();
+            assert_eq!(p.selected, base);
+            assert_eq!(p.routes.len(), 1);
+            assert_eq!(p.factory_routes[base], "key");
+            assert!(!p.agent_flash);
+            let boards = &p.boards[base];
+            assert_eq!(boards.len(), 2);
+            assert_eq!(boards[0].serial.as_ref().unwrap().port, "COM2");
+            assert_eq!(boards[1].id, "b");
+            assert_eq!(json!(boards[1].power)["agentControl"], false);
+            assert_ne!(boards[0].name, boards[1].name);
+        }
+    }
+
+    #[test]
     fn legacy_board_names_identify_only_unambiguous_catalog_platforms() {
         let profile = |model| sample("a", "a", model).recipe;
         assert!(profile("RK3588").same_usb_platform(&profile("RK3588-EVB1")));
@@ -650,6 +700,7 @@ mod tests {
         assert!(!profile("bench A").same_usb_platform(&profile("bench A")));
         let mut custom = profile("bench A");
         custom.chip_model = Some("RK3576".into());
+        assert!(!custom.same_flash_settings(&profile("bench A")));
         assert!(custom.same_usb_platform(&profile("DshanPI-A1")));
         let mut unrelated = custom.clone();
         unrelated.kind = "card".into();

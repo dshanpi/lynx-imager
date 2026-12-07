@@ -24,6 +24,8 @@ pub async fn station_bind_serial(
     app: AppHandle,
     name: String,
     physical: String,
+    target: Option<debug_boards::BoardTarget>,
+    expected: Option<SerialIdentity>,
     serial: Option<SerialIdentity>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -32,16 +34,26 @@ pub async fn station_bind_serial(
         } else {
             Vec::new()
         };
-        save_binding(&mut *lock(&app)?, &name, &physical, serial, &available)
+        save_binding(
+            &mut *lock(&app)?,
+            &name,
+            &physical,
+            target.as_ref(),
+            expected.as_ref(),
+            serial,
+            &available,
+        )
     })
     .await
     .map_err(err)?
 }
 
-fn save_binding(
+pub(super) fn save_binding(
     state: &mut Inner,
     name: &str,
     physical: &str,
+    target: Option<&debug_boards::BoardTarget>,
+    expected: Option<&SerialIdentity>,
     serial: Option<SerialIdentity>,
     available: &[SerialPortInfo],
 ) -> Result<(), String> {
@@ -52,21 +64,29 @@ fn save_binding(
     if state.reserved(name) || state.busy.contains(name) {
         return Err("请等待端口任务结束".into());
     }
+    let board = port.target_board(target)?;
+    if target.is_some() && board.serial.as_ref() != expected {
+        return Err("串口绑定已变化，请刷新".into());
+    }
     if let Some(id) = &serial {
         if !available.iter().any(|p| matches(id, p)) {
             return Err("串口已断开或设备已变化，请刷新串口列表".into());
         }
-        if let Some((other, _)) = state.config.ports.iter().find(|(other, p)| {
-            other.as_str() != name && p.serial.as_ref().is_some_and(|s| s.port == id.port)
-        }) {
-            return Err(format!("{} 已绑定到 {other}", id.port));
+        for (owner, port) in &state.config.ports {
+            for other in port.boards.values().flatten() {
+                if other.id != board.id && other.serial.as_ref().is_some_and(|s| s.port == id.port)
+                {
+                    return Err(format!("{} 已绑定到 {owner} / {}", id.port, other.name));
+                }
+            }
         }
     }
     let mut config = state.config.clone();
     config
         .ports
         .get_mut(name)
-        .expect("port checked above")
+        .unwrap()
+        .board_mut(&board.id)?
         .serial = serial;
     state.save(config)
 }
@@ -113,14 +133,44 @@ mod tests {
                 }))
                 .unwrap(),
             );
+            debug_boards::initialize(&mut s.config);
             assert!(mcp::port_listing(&s, None)["ports"]["A"]["serial"].is_null());
-            assert!(save_binding(&mut s, "A", "usb-a", Some(identity.clone()), &[]).is_err());
+            assert!(save_binding(
+                &mut s,
+                "A",
+                "usb-a",
+                None,
+                None,
+                Some(identity.clone()),
+                &[]
+            )
+            .is_err());
             let online = std::slice::from_ref(&device);
-            assert!(save_binding(&mut s, "A", "other", Some(identity.clone()), online).is_err());
-            save_binding(&mut s, "A", "usb-a", Some(identity.clone()), online).unwrap();
-            assert!(save_binding(&mut s, "B", "", Some(identity.clone()), online).is_err());
+            assert!(save_binding(
+                &mut s,
+                "A",
+                "other",
+                None,
+                None,
+                Some(identity.clone()),
+                online
+            )
+            .is_err());
+            save_binding(
+                &mut s,
+                "A",
+                "usb-a",
+                None,
+                None,
+                Some(identity.clone()),
+                online,
+            )
+            .unwrap();
+            assert!(
+                save_binding(&mut s, "B", "", None, None, Some(identity.clone()), online).is_err()
+            );
             s.busy.insert("A".into());
-            assert!(save_binding(&mut s, "A", "usb-a", None, &[]).is_err());
+            assert!(save_binding(&mut s, "A", "usb-a", None, None, None, &[]).is_err());
         }
         let reopened = Station::open(&path).unwrap();
         let mut s = reopened.0.lock().unwrap();
@@ -136,7 +186,7 @@ mod tests {
         device.serial_number = "different-adapter".into();
         assert_eq!(report(&identity, Some(&[device]))["status"], "offline");
         assert_eq!(report(&identity, Some(&[]))["status"], "offline");
-        save_binding(&mut s, "A", "usb-a", None, &[]).unwrap();
+        save_binding(&mut s, "A", "usb-a", None, None, None, &[]).unwrap();
         let cleared = mcp::port_listing(&s, Some(&[]));
         assert!(cleared["ports"]["A"]["serial"].is_null());
         assert_eq!(cleared["ports"]["A"]["routes"]["test"], "9.2");

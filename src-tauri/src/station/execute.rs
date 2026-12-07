@@ -74,9 +74,9 @@ pub(super) fn submit(
     port: &str,
     image: Option<String>,
     actor: &'static str,
-    batch_id: Option<&str>,
+    batch: Option<(&str, &Recipe)>,
 ) -> Result<String, String> {
-    let job = claim(&mut *lock(app)?, port, image, actor, batch_id)?;
+    let job = claim(&mut *lock(app)?, port, image, actor, batch)?;
     Ok(dispatch_job(app, job))
 }
 
@@ -94,9 +94,9 @@ fn dispatch_job(app: &AppHandle, job: Job) -> String {
             .map_err(err)
             .and_then(|result| result);
         if let Ok(mut s) = lock(&app) {
-            let (status, detail) = match result {
-                Ok(()) => ("success", String::new()),
-                Err(e) => ("failed", e),
+            let (status, detail) = match &result {
+                Ok(_) => ("success", ""),
+                Err(e) => ("failed", e.as_str()),
             };
             if let Err(e) = s.db.execute(
                 "UPDATE jobs SET finished=unixepoch(),status=?,detail=? WHERE id=?",
@@ -109,15 +109,12 @@ fn dispatch_job(app: &AppHandle, job: Job) -> String {
             }
             if job.reviewed_device.is_some() {
                 s.device_targets.remove(&job.binding);
-                if status == "success" && job.actor == "manual" && job.image == job.recipe.image
-                    && s.config.recipes.get(&job.recipe.name) == Some(&job.recipe)
-                {
-                    let mut config = s.config.clone();
-                    if single::record_port(&mut config, &job.recipe.name, &job.physical, &job.binding, single::PortEvidence::LiveFlash) {
-                        single::associate_pending(&mut config);
-                        if let Err(e) = s.save(config) {
-                            log::warn!("Could not save the successful device binding: {e}");
-                        }
+            }
+            if let Ok(options) = &result {
+                let mut config = s.config.clone();
+                if remember_success(&mut config, &job, options) {
+                    if let Err(e) = s.save(config) {
+                        log::warn!("Could not save the successful flash profile: {e}");
                     }
                 }
             }
@@ -128,7 +125,7 @@ fn dispatch_job(app: &AppHandle, job: Job) -> String {
             {
                 if let Some(slot) = b.slots.get_mut(&job.port) {
                     slot.status = status.into();
-                    slot.detail = detail;
+                    slot.detail = detail.to_owned();
                     slot.absent_since = None;
                 }
             }
@@ -138,6 +135,24 @@ fn dispatch_job(app: &AppHandle, job: Job) -> String {
         }
     });
     id
+}
+
+fn remember_success(config: &mut Config, job: &Job, options: &Value) -> bool {
+    let Some(current) = config.recipes.get_mut(&job.recipe.name) else { return false };
+    if !current.same_flash_settings(&job.recipe) {
+        return false;
+    }
+    // An Agent's explicit image override is authorized for that socket and job only.
+    let can_remember = job.actor == "manual" || job.image == job.recipe.image;
+    let changed = can_remember && current.candidate_id.is_none()
+        && current.use_successful_image(&job.image, options);
+    if job.reviewed_device.is_some() && job.actor == "manual" && job.image == job.recipe.image
+        && single::record_port(config, &job.recipe.name, &job.physical, &job.binding, single::PortEvidence::LiveFlash)
+    {
+        single::associate_pending(config);
+        return true;
+    }
+    changed
 }
 fn progress(
     app: &AppHandle,
@@ -199,14 +214,14 @@ fn claim(
     port: &str,
     image: Option<String>,
     actor: &'static str,
-    batch_id: Option<&str>,
+    batch: Option<(&str, &Recipe)>,
 ) -> Result<Job, String> {
-    let (recipe_name, binding, physical, batch_digest, batch_card, batch_card_image) =
-        if let Some(id) = batch_id {
+    let (r, binding, physical, batch_digest, batch_card, batch_card_image) =
+        if let Some((id, pinned)) = batch {
             let b = s
                 .batch
                 .as_ref()
-                .filter(|b| b.id == id && b.accepting)
+                .filter(|b| b.id == id && b.recipe == pinned.name && b.accepting)
                 .ok_or("批次已停止")?;
             let slot = b
                 .slots
@@ -220,7 +235,7 @@ fn claim(
                 return Err("目标端口已停用或被占用".into());
             }
             (
-                &b.recipe,
+                pinned,
                 slot.binding.clone(),
                 slot.physical.clone(),
                 b.image_sha.clone(),
@@ -243,14 +258,10 @@ fn claim(
                 .get(&p.selected)
                 .cloned()
                 .ok_or("此产品未绑定该端口")?;
-            (&p.selected, binding, p.physical.clone(), None, None, None)
+            let recipe = s.config.recipes.get(&p.selected).ok_or("未选择有效产品")?;
+            (recipe, binding, p.physical.clone(), None, None, None)
         };
-    let r = s
-        .config
-        .recipes
-        .get(recipe_name)
-        .cloned()
-        .ok_or("未选择有效产品")?;
+    let r = r.clone();
     if s.device_targets
         .iter()
         .any(|(key, path)| key == &binding || path == &physical)
@@ -262,7 +273,7 @@ fn claim(
         Job {
             id: format!("job-{:032x}", rand::random::<u128>()),
             port: port.to_owned(),
-            batch: batch_id.map(str::to_owned),
+            batch: batch.map(|(id, _)| id.to_owned()),
             image: image.unwrap_or_else(|| r.image.clone()),
             recipe: r,
             binding,
@@ -389,7 +400,7 @@ fn record_job(s: &mut Inner, job: Job) -> Result<Job, String> {
     Ok(job)
 }
 
-async fn run(app: &AppHandle, j: &Job) -> Result<(), String> {
+async fn run(app: &AppHandle, j: &Job) -> Result<Value, String> {
     j.progress(app, None, "检查镜像与依赖文件");
     let mut r = j.recipe.clone();
     let image = j.image.clone();
@@ -440,7 +451,8 @@ async fn run(app: &AppHandle, j: &Job) -> Result<(), String> {
         } else {
             crate::imager_card::imager_card_image(j.image.clone()).await?
         };
-        return crate::imager_card::write_authorized(app.clone(), c, image).await;
+        crate::imager_card::write_authorized(app.clone(), c, image).await?;
+        return Ok(options);
     }
     let app2 = app.clone();
     let r = j.recipe.clone();
@@ -452,6 +464,7 @@ async fn run(app: &AppHandle, j: &Job) -> Result<(), String> {
         "factory" => FlashAuditActor::Workflow,
         _ => FlashAuditActor::User,
     };
+    let successful_options = options.clone();
     let scan_app = app.clone();
     let scan_recipe = r.clone();
     let unique = tauri::async_runtime::spawn_blocking(move || discover(&scan_app, &scan_recipe))
@@ -596,7 +609,7 @@ async fn run(app: &AppHandle, j: &Job) -> Result<(), String> {
             previous = Some(update)
         }
         if task.status == "success" {
-            return Ok(());
+            return Ok(successful_options);
         }
         if !matches!(task.status.as_str(), "running" | "queued" | "pending") {
             return Err(if task.error.is_empty() {
@@ -677,6 +690,7 @@ mod tests {
                 name.into(),
                 Port {
                     physical: name.into(),
+                    boards: Default::default(),
                     serial: None,
                     power: None,
                     routes: BTreeMap::from([
@@ -781,6 +795,25 @@ mod tests {
     }
 
     #[test]
+    fn successful_selected_image_becomes_the_default_for_later_port_jobs() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("first.img");
+        let station = setup(&dir.path().join("db"), &original);
+        let mut s = station.0.lock().unwrap();
+        let latest = dir.path().join("next.img").to_string_lossy().into_owned();
+        let job = claim(&mut s, "A", Some(latest.clone()), "manual", None).unwrap();
+        assert_eq!(s.config.recipes["T113"].image, original.to_string_lossy());
+        assert!(remember_success(&mut s.config, &job, &job.recipe.options));
+        s.busy.remove("A");
+        let next = claim(&mut s, "A", None, "agent", None).unwrap();
+        assert_eq!(next.image, latest);
+        s.busy.remove("A");
+        let override_job = claim(&mut s, "A", Some(original.to_string_lossy().into_owned()), "agent", None).unwrap();
+        assert!(!remember_success(&mut s.config, &override_job, &override_job.recipe.options));
+        assert_eq!(s.config.recipes["T113"].image, latest);
+    }
+
+    #[test]
     fn rebind_and_override_are_scoped_to_the_correct_job() {
         let dir = tempfile::tempdir().unwrap();
         let default = dir.path().join("current.img");
@@ -837,11 +870,14 @@ mod tests {
         state.batch = Some(batch);
         assert!(state.reserved("A"));
         assert!(claim(&mut state, "A", None, "agent", None).is_err());
-        let job = claim(&mut state, "工位 01", None, "factory", Some("test")).unwrap();
+        let pinned = state.config.recipes["V861"].clone();
+        state.config.recipes.get_mut("V861").unwrap().image = "new-default.img".into();
+        let job = claim(&mut state, "工位 01", None, "factory", Some(("test", &pinned))).unwrap();
+        assert_eq!(job.image, pinned.image);
         assert_eq!(job.recipe.model, "V861");
         assert_eq!(job.physical, "A");
         assert_eq!(job.binding, "different-protocol-key");
-        assert!(claim(&mut state, "工位 01", None, "factory", Some("test")).is_err());
+        assert!(claim(&mut state, "工位 01", None, "factory", Some(("test", &pinned))).is_err());
         assert!(claim(&mut state, "工位 01", None, "agent", None).is_err());
         assert_eq!(state.config.ports["A"].selected, "T113");
         assert!(state.config.ports["A"].agent_flash);

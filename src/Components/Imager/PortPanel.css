@@ -197,42 +197,86 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.port-serial-form {
-  grid-column: 1 / -1;
+.port-binding-popover {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(350px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: 0;
+  padding: 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container, 12px);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 6px 22px rgb(18 30 24 / 16%);
+  font: 400 13px/1.45 var(--font-ui);
+}
+.port-binding-popover:empty { visibility: hidden; }
+.port-binding-popover:focus { outline: 0; }
+.port-binding-wide { width: min(430px, calc(100vw - 24px)); }
+.port-binding-popover header { margin: 0 0 16px; }
+.port-binding-popover h3 { margin: 0; font: 650 17px/1.35 var(--font-ui); }
+.port-binding-popover header p { margin: 4px 0 0; color: var(--color-muted); overflow-wrap: anywhere; }
+.port-board-add, .port-serial-form, .port-power-form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.port-binding-field { display: grid; min-width: 0; gap: 6px; }
+.port-binding-popover .station-error { margin: 0; }
+.port-binding-popover .port-binding-field :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-element, 8px);
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+}
+.studio-shell .ports-workspace .port-binding-popover :is(input:not([type]), select):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.port-binding-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  min-width: 0;
-  margin: 0;
-  padding: 12px 0 2px;
-  border: 0;
+  margin-top: 2px;
+  padding-top: 12px;
   border-top: 1px solid var(--color-divider);
 }
-.port-serial-form .port-field {
-  flex: 1 1 220px;
-  width: auto;
-  grid-template-columns: auto minmax(96px, 1fr);
+.studio-shell .ports-workspace .port-binding-actions .station-primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border-color: transparent;
 }
-.port-serial-form p {
-  flex-basis: 100%;
-  margin: 0;
+.port-binding-popover .port-binding-actions .port-binding-unbind {
+  margin-inline-end: auto;
+  padding-inline: 0;
+  border-color: transparent;
+  color: var(--color-muted);
 }
-.port-power-form {
-  grid-column: 1 / -1;
+.port-binding-actions .port-binding-unbind:enabled:hover { color: var(--color-error); }
+.port-serial-discovery {
   display: grid;
-  gap: 16px;
-  min-width: 0;
-  margin: 0;
-  padding: 16px;
-  border: 0;
-  border-radius: var(--radius-container, 12px);
-  background: var(--color-subtle);
-  font: 500 13px/1.45 var(--font-ui);
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
 }
 .port-power-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(210px, 1fr) minmax(96px, 0.5fr);
+  grid-template-columns: minmax(0, 2fr) minmax(88px, 1fr);
   align-items: end;
   gap: 12px 16px;
 }
@@ -241,6 +285,7 @@
   gap: 6px;
   min-width: 0;
 }
+.port-power-controller { grid-column: 1 / -1; }
 .port-power-discovery {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -308,35 +353,21 @@
   background: var(--color-subtle);
   opacity: 0.65;
 }
-.port-power-footer, .port-power-actions, .port-power-grant, .port-power-manual {
+.port-power-grant, .port-power-manual {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
-.port-power-footer { justify-content: space-between; }
 .port-power-grant { min-height: 34px; cursor: pointer; }
-.port-power-actions { margin-inline-start: auto; }
-.ports-workspace .port-power-unbind {
-  color: var(--color-muted);
-  background: transparent;
-  border-color: transparent;
-}
-.ports-workspace .port-power-unbind:enabled:hover { color: var(--color-error); }
 .port-power-manual {
   padding-block-start: 12px;
   border-top: 1px solid var(--color-divider);
 }
 .port-power-manual > span:first-child { margin-inline-end: 4px; }
 .port-power-manual [role='status'] { color: var(--color-connected); }
-.port-power-form .station-error { margin: 0; }
-@container (max-width: 720px) {
-  .port-power-fields { grid-template-columns: minmax(0, 2fr) minmax(90px, 1fr); }
-  .port-power-controller { grid-column: 1 / -1; }
-}
-@container (max-width: 420px) {
+@media (max-width: 420px) {
   .port-power-fields { grid-template-columns: minmax(0, 1fr); }
-  .port-power-actions { width: 100%; justify-content: flex-end; }
 }
 .port-state {
   display: inline-flex;
@@ -359,8 +390,10 @@
 }
 .port-permissions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 4px;
 }
 .port-permissions span {
   border-radius: 5px;
@@ -543,4 +576,74 @@
   .port-row-actions {
     justify-content: flex-start;
   }
+}
+
+.port-config-cell {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto;
+  align-items: center;
+  justify-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+.studio-shell .ports-workspace .ports-list button.port-board-icon-button {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  color: var(--color-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+}
+.port-board-icon-button > svg {
+  width: 14px;
+  height: 14px;
+}
+.studio-shell .ports-workspace .ports-list button.port-board-icon-button:is(:hover, [aria-expanded="true"]):enabled {
+  background: var(--color-selected);
+  color: var(--color-brand);
+}
+.port-board-list {
+  grid-column: span 2;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.port-board {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  place-items: start;
+}
+.port-board + .port-board { border-top: 1px solid var(--color-divider); padding-top: 6px; }
+.port-board-heading { display: flex; align-items: center; gap: 6px; }
+.port-board-heading { grid-column: 1 / -1; width: 100%; justify-content: space-between; }
+.port-board-heading strong { font-size: 13px; }
+.port-board-remove-dialog header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.port-remove-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-element, 8px);
+  background: var(--color-error-subtle);
+  color: var(--color-error);
+}
+.port-board-remove-dialog h2 { margin: 0; font: 650 18px/1.4 var(--font-ui); }
+.port-board-remove-dialog header p { margin: 2px 0 0; color: var(--color-muted); font-size: 12px; }
+.port-board-remove-dialog > p { margin: 16px 0; font: 400 14px/1.6 var(--font-ui); }
+.port-board-remove-dialog footer { padding-top: 12px; border-top: 1px solid var(--color-divider); }
+.studio-shell .ports-workspace .port-board-remove-dialog .port-confirm-remove:enabled {
+  color: var(--color-error);
+  border-color: var(--color-error);
+  background: var(--color-error-subtle);
+}
+.studio-shell .ports-workspace .port-board-remove-dialog .port-confirm-remove:hover:enabled {
+  background: color-mix(in srgb, var(--color-error) 20%, var(--color-surface));
 }

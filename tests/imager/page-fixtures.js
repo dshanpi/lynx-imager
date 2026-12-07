@@ -83,6 +83,12 @@ mockIPC(
           recordSinglePort(port.key, 'USB 端口 ' + port.key, recipe);
           qa.singleFlash = null;
         }
+        for (const port of Object.values(qa.stationPorts)) {
+          port.boards ??= {};
+          for (const product of new Set([...Object.keys(port.routes), port.selected])) {
+            port.boards[product] ??= [{ id: crypto.randomUUID(), name: '板 1', serial: null, power: null }];
+          }
+        }
         const snapshot = { recipes: qa.stationRecipes, ports: qa.stationPorts, reservedPorts: qa.stationReserved,
           busy: qa.stationBusy, lastProduct: qa.lastProduct ?? '', batch: qa.stationBatch, batchCapacity: qa.batchCapacity,
           endpoint: qa.stationEndpoint, token: qa.stationToken, lanEnabled: qa.stationLanEnabled,
@@ -172,8 +178,14 @@ mockIPC(
         port.enabled = args.enabled;
         return;
       }
+      case 'station_debug_board': {
+        const group = qa.stationPorts[args.name].boards[args.product];
+        if (args.remove) group.splice(group.findIndex(b => b.id === args.remove), 1);
+        else group.push({id: crypto.randomUUID(), name: args.label, serial: null, power: null});
+        return;
+      }
       case 'station_bind_serial':
-        qa.stationPorts[args.name].serial = args.serial;
+        qa.stationPorts[args.name].boards[args.target.product].find(b => b.id === args.target.board).serial = args.serial;
         return;
       case 'station_set_power_control':
         if (qa.powerPreferenceGate) await qa.powerPreferenceGate;
@@ -185,10 +197,10 @@ mockIPC(
         qa.powerScans = (qa.powerScans ?? 0) + 1;
         return qa.powerDevices ?? [];
       case 'station_bind_power':
-        qa.stationPorts[args.name].power = args.binding;
+        qa.stationPorts[args.name].boards[args.target.product].find(b => b.id === args.target.board).power = args.binding;
         return;
       case 'station_power':
-        (qa.powerCommands ??= []).push({name:args.name,action:args.action,expected:args.expected});
+        (qa.powerCommands ??= []).push({name:args.name,target:args.target,action:args.action,expected:args.expected});
         if (qa.powerCommandGate) await qa.powerCommandGate;
         return;
       case 'station_forget':
@@ -311,7 +323,7 @@ mockIPC(
         }
         return;
       case 'plugin:app|version':
-        return '0.1.0-rc.16';
+        return '0.1.0-rc.17';
       case 'get_system_proxy':
         return null;
       case 'plugin:updater|check':

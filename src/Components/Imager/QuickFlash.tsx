@@ -215,7 +215,7 @@ function BoundWrite({
                 })
               }
             >
-              更换本次镜像
+              更换镜像
             </button>
           )}
           {override && (
@@ -223,6 +223,7 @@ function BoundWrite({
               使用配置镜像
             </button>
           )}
+          {override && <small>烧录成功后将用作默认镜像。</small>}
           <button onClick={onOpenHistory}>烧录记录</button>
           {block && <span role="status">{block}</span>}
         </div>
