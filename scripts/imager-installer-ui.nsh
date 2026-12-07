@@ -10,7 +10,7 @@ Var ImagerPublishedPercent
 !ifdef NSIS_WIN32_MAKENSIS
   !tempfile ImagerWallDll
   !define ImagerFx "$%WINDIR%\Microsoft.NET\Framework\v4.0.30319"
-  !system '"${ImagerFx}\csc.exe" /nologo /optimize+ /target:library /out:"${ImagerWallDll}" /r:"${ImagerFx}\WPF\WindowsBase.dll" /r:"${ImagerFx}\WPF\PresentationCore.dll" /r:"${ImagerFx}\WPF\PresentationFramework.dll" /r:System.Xaml.dll /r:System.Runtime.Serialization.dll "${ImagerArtwork}\ChipWall.cs"' = 0
+  !system '"${ImagerFx}\csc.exe" /nologo /optimize+ /target:library /out:"${ImagerWallDll}" /r:"${ImagerFx}\WPF\WindowsBase.dll" /r:"${ImagerFx}\WPF\PresentationCore.dll" /r:"${ImagerFx}\WPF\PresentationFramework.dll" /r:System.Xaml.dll /r:System.Runtime.Serialization.dll "${ImagerArtwork}\ChipWall.cs" "${ImagerArtwork}\SetupTaskbar.cs"' = 0
 !endif
 
 !macro ImagerLogText key zh en
@@ -93,6 +93,7 @@ Function ${prefix}ImagerOpenSetup
     File /oname=$PLUGINSDIR\chipwall.dll "${ImagerWallDll}"
   !else
     File /oname=$PLUGINSDIR\ChipWall.cs "${ImagerArtwork}\ChipWall.cs"
+    File /oname=$PLUGINSDIR\SetupTaskbar.cs "${ImagerArtwork}\SetupTaskbar.cs"
   !endif
   WriteINIStr "$PLUGINSDIR\setup.ini" "setup" "mode" "${mode}"
   WriteINIStr "$PLUGINSDIR\setup.ini" "setup" "version" "${VERSION}"

@@ -46,9 +46,19 @@ foreach ($control in @($ui.Minimize, $ui.Close)) {
 $dll = Join-Path $PSScriptRoot 'chipwall.dll'
 if ([IO.File]::Exists($dll)) { [void][Reflection.Assembly]::LoadFrom($dll) }
 else {
-    Add-Type -Path (Join-Path $PSScriptRoot 'ChipWall.cs') -ReferencedAssemblies @(
+    Add-Type -Path @((Join-Path $PSScriptRoot 'ChipWall.cs'), (Join-Path $PSScriptRoot 'SetupTaskbar.cs')) -ReferencedAssemblies @(
         [Windows.FrameworkElement].Assembly.Location, [Windows.Media.Drawing].Assembly.Location,
         [Windows.Point].Assembly.Location, 'System.Xaml', 'System.Runtime.Serialization', 'System.Xml')
+}
+if (!$remove) {
+    $script:taskbarWindow = [IntPtr]::Zero
+    $window.Add_SourceInitialized({
+        $handle = [Windows.Interop.WindowInteropHelper]::new($window).Handle
+        try {
+            [Lynx.Setup.SetupTaskbar]::SetIdentity($handle, $owner.MainModule.FileName, $window.Title)
+            $script:taskbarWindow = $handle
+        } catch { Write-Verbose "Setup taskbar properties: $_" }
+    })
 }
 $catalog = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'catalog.json')) | ConvertFrom-Json
 $englishVendors = @{'瑞芯微'='Rockchip';'全志'='Allwinner';'嘉楠'='Canaan';'意法半导体'='ST';'恩智浦'='NXP';'瑞萨电子'='Renesas';'先楫半导体'='HPMicro';'爱芯元智'='AXERA'}
@@ -279,6 +289,10 @@ $ui.Close.Add_Click({ $window.Close() }); $ui.Minimize.Add_Click({ $window.Windo
 $window.Add_PreviewKeyDown({ if ($_.Key -eq 'Escape' -and $script:page -ne 'working') { $window.Close() } })
 $window.Add_Closing({
     if ($script:page -eq 'working') { $_.Cancel = $true; return }
+    if (!$remove -and $script:taskbarWindow -ne [IntPtr]::Zero) {
+        try { [Lynx.Setup.SetupTaskbar]::ClearIdentity($script:taskbarWindow) }
+        catch { Write-Verbose "Setup taskbar cleanup: $_" }
+    }
     if ($script:page -eq 'done' -and !$remove -and $ui.Option.IsChecked) { Set-Choice 'shortcut' }
 })
 $timer = [Windows.Threading.DispatcherTimer]::new()
