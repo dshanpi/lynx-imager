@@ -31,7 +31,7 @@ import type {
 } from '../Platform/IPC/Commands';
 import { LynxIcon } from '../CoreUI';
 import { CopyFeedbackButton } from '../CoreUI/CopyFeedbackButton';
-import companyLogo from '../../assets/branding/100ask-logo.svg';
+import companyLogo from '../../assets/branding/100ask-logo.svg?url';
 import {
   checkForUpdate,
   installIdleUpdate,

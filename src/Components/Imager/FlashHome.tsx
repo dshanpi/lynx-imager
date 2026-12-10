@@ -1,6 +1,6 @@
 import { AnimatePresence } from 'framer-motion';
 import { useEffect, useRef } from 'react';
-import companyLogo from '../../../assets/branding/100ask-logo.svg';
+import companyLogo from '../../../assets/branding/100ask-logo.svg?url';
 import { LynxIcon } from '../../CoreUI';
 import { platformId, type FlashPlatform, type SavedPlatforms } from './imagerHistory';
 import { ProductCatalog } from './ProductCatalog';
