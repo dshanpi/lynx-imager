@@ -1,5 +1,6 @@
 import { AnimatePresence } from 'framer-motion';
 import { useEffect, useRef } from 'react';
+import companyLogo from '../../../assets/branding/100ask-logo.svg';
 import { LynxIcon } from '../../CoreUI';
 import { platformId, type FlashPlatform, type SavedPlatforms } from './imagerHistory';
 import { ProductCatalog } from './ProductCatalog';
@@ -44,6 +45,7 @@ export function FlashHome({
       <div className="flash-home-main">
         <header className="home-heading">
           <h1>烧录工作台</h1>
+          <img src={companyLogo} alt="百问网 100ASK" width={116} height={29} />
         </header>
         <div className="home-methods">
           <div className="home-entry-stack">

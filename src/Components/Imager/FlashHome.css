@@ -17,6 +17,11 @@
   height: min(208px, 33dvh, var(--home-preview-height));
 }
 
+.home-heading > img {
+  max-width: 30%;
+  height: auto;
+}
+
 .flash-home .home-methods {
   --home-card-min-height: 288px;
   grid-auto-rows: minmax(min-content, 1fr);

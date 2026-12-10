@@ -841,6 +841,18 @@
   height: 36px;
   color: var(--color-brand);
 }
+.settings-chapter.cat-about {
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.settings-company-logo {
+  display: block;
+  box-sizing: border-box;
+  width: 168px;
+  max-width: 100%;
+  height: auto;
+  padding: 13px 18px;
+}
 .studio-settings .settings-section {
   margin-bottom: 20px;
 }

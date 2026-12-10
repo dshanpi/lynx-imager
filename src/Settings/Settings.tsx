@@ -31,6 +31,7 @@ import type {
 } from '../Platform/IPC/Commands';
 import { LynxIcon } from '../CoreUI';
 import { CopyFeedbackButton } from '../CoreUI/CopyFeedbackButton';
+import companyLogo from '../../assets/branding/100ask-logo.svg';
 import {
   checkForUpdate,
   installIdleUpdate,
@@ -715,7 +716,17 @@ export const Settings: React.FC<SettingsProps> = ({
                           : t('settings.studio.' + section + 'Hint')}
                       </p>
                     </div>
-                    <LynxIcon name={current.icon} size={40} />
+                    {section === 'about' ? (
+                      <img
+                        className="settings-company-logo"
+                        src={companyLogo}
+                        alt="百问网 100ASK"
+                        width={487}
+                        height={120}
+                      />
+                    ) : (
+                      <LynxIcon name={current.icon} size={40} />
+                    )}
                   </header>
                   <div className="settings-section" hidden={section !== 'general'}>
                     <h3>{t('settings.uiSettings')}</h3>
