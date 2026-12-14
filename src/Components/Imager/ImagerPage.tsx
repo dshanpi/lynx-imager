@@ -584,7 +584,10 @@ export function ImagerPage({
     setRoutes(nextRoutes);
   }
   function changeSource(value: V2ImageSource) {
-    if (value === source) return;
+    if (value === source) {
+      if (value === 'local') browseImage();
+      return;
+    }
     invalidate();
     if (value === 'catalog' || source === 'catalog') resetFiles();
     setSelected(null);
@@ -638,6 +641,9 @@ export function ImagerPage({
     setRoutes((r) => ({ ...r, selection: next }));
     setTarget(null);
     setError('');
+  }
+  function browseImage() {
+    void run('选择镜像', () => chooseFile('image'));
   }
   async function chooseFile(which: 'image' | 'loader') {
     const result = await open({
@@ -1124,7 +1130,11 @@ export function ImagerPage({
     return !platformOnly && hardwareReady && (n === 3 || canConnect);
   }
   function selectStage(n: number) {
-    if (!canVisitStage(n) || (n === stage && step !== 4)) return;
+    if (!canVisitStage(n)) return;
+    if (n === stage && step !== 4) {
+      if (n === 3 && !cardReader && source === 'local') browseImage();
+      return;
+    }
     if (terminal) {
       setTaskId('');
       selectTarget(null, null);
@@ -1253,7 +1263,7 @@ export function ImagerPage({
                 imagePath={imagePath}
                 identity={image?.value ?? null}
                 reading={!!imagePath && !image}
-                onBrowse={() => void run('选择镜像', () => chooseFile('image'))}
+                onBrowse={browseImage}
                 onImagePath={loadImage}
                 onCandidate={selectCandidate}
                 candidate={candidate}
@@ -1280,7 +1290,7 @@ export function ImagerPage({
                       onChange={changeVendor}
                       imagePath={imagePath}
                       loaderPath={loaderPath}
-                      onChooseImage={() => void run('选择镜像', () => chooseFile('image'))}
+                      onChooseImage={browseImage}
                       onChooseLoader={() => void run('选择 Loader', () => chooseFile('loader'))}
                     />
                   )

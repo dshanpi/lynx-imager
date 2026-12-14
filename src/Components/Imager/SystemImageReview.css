@@ -36,8 +36,8 @@
   accent-color: var(--vc-accent);
 }
 .imager-image-review {
-  container: image-review / inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 10px;
   min-width: 0;
@@ -175,7 +175,8 @@
   display: flex;
   justify-content: flex-end;
 }
-@container image-review (max-width: 630px) {
+/* An inline-size container can leave restored file rows at zero height in WebView2. */
+@media (max-width: 940px) {
   .imager-image-line {
     grid-template-columns: minmax(0, 1.25fr) minmax(150px, 0.7fr);
   }
@@ -184,7 +185,7 @@
     justify-content: flex-start;
   }
 }
-@container image-review (max-width: 420px) {
+@media (max-width: 660px) {
   .imager-image-line {
     grid-template-columns: minmax(0, 1fr);
   }

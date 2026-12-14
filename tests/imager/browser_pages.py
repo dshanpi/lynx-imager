@@ -1193,6 +1193,67 @@ def test_last_successful_image(page, results):
     results.append('单台烧录按上次成功任务恢复厂商包或主线镜像及 Loader，失败和仅选文件不覆盖')
 
 
+def test_reselect_local_image(page, results):
+    page.evaluate("""() => {
+        const board = {model:'F101', medium:'SPI NOR', boardVariant:''};
+        localStorage['lynx-imager.saved-platforms.v1'] = JSON.stringify({items:[board],capacity:10});
+        const scope = JSON.stringify([board.model, board.medium, board.model]);
+        localStorage['lynx-imager.last-flash.v1.' + scope] = JSON.stringify({
+            route:'mainline_spinor', path:'C:/qa/06_bilibili-full.img', loaderPath:'C:/qa/loader.img'
+        });
+    }""")
+    page.reload()
+    # Allow the saved files to render before the asynchronous image layout arrives.
+    page.evaluate("""() => {
+        pageFixture.slowImage = {
+            path:'C:/qa/06_bilibili-full.img', reads:0,
+            pending:new Promise(resolve => pageFixture.finishRead = resolve)
+        };
+    }""")
+    page.locator('.saved-platform-open').filter(has_text='F101').click()
+    step = page.locator('#v2-step-3')
+    local = page.locator('.v2c-tabs').get_by_role('button', name='本地文件')
+    next_step = page.locator('.v2-foot-actions .v2-primary')
+    files = page.locator('.imager-image-line')
+
+    def opens():
+        return page.evaluate("pageFixture.calls.filter(c => c === 'plugin:dialog|open').length")
+
+    page.wait_for_function("pageFixture.slowImage.reads > 0")
+    replace = page.get_by_role('button', name='更换系统镜像…')
+    expect(replace).to_be_visible()
+    page.evaluate('pageFixture.finishRead()')
+    expect(page.locator('.img-layout')).to_be_visible()
+    expect(replace).to_be_visible()
+    expect(page.get_by_role('button', name='更换引导包…')).to_be_visible()
+    expect(step).to_contain_text('06_bilibili-full.img')
+    expect(next_step).to_be_enabled()
+    next_step.click()
+    expect(page.locator('#v2-step-4')).to_have_attribute('aria-current', 'step')
+    step.click()
+    page.locator('.v2c-tabs').get_by_role('button', name='最近使用').click()
+    local.click()
+    assert opens() == 0
+
+    # Cancelling the dialog must leave both restored files and the selected route intact.
+    local.click()
+    assert opens() == 1
+    assert page.evaluate('pageFixture.lastDialog.defaultPath') == 'C:/qa/'
+    expect(step).to_contain_text('06_bilibili-full.img')
+    expect(files.last).to_contain_text('loader.img')
+    expect(page.locator('input[value="mainline_spinor"]')).to_be_checked()
+    expect(next_step).to_be_enabled()
+
+    page.evaluate("pageFixture.nextFile = 'C:/qa/system.img'")
+    step.click()
+    expect(step).to_contain_text('system.img')
+    expect(files.first).to_contain_text('system.img')
+    expect(files.last).to_contain_text('loader.img')
+    expect(next_step).to_be_enabled()
+    assert opens() == 2
+    results.append('F101 恢复上次镜像后可重新点击本地文件或系统镜像，取消保留原文件，换镜像保留引导包')
+
+
 def test_emmc_families(page, results, capture):
     next_step = page.locator('.v2-foot-actions .v2-primary')
     for vendor, expected_count, default in [
@@ -2106,6 +2167,7 @@ if __name__=='__main__':
 
             test_pages(page,report['checks'],capture)
             test_last_successful_image(page, report['checks'])
+            test_reselect_local_image(page, report['checks'])
             assert not report['pageErrors'], report['pageErrors']
             shells=[row for row in report['geometry'] if row['page'] in ('target-home','device-overview')]
             assert len(shells)==2 and all(abs(shells[0][k]-shells[1][k])<=1 for k in ('headerHeight','brandHeight','railWidth')), shells
