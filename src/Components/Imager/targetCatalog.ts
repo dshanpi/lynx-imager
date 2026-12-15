@@ -53,7 +53,7 @@ export const manufacturers: Manufacturer[] = [
     name: '嘉楠',
     brand: 'Canaan',
     mark: 'CA',
-    tip: '请按开发板实际装配的存储器选择目标，连接设备后再次核对。',
+    tip: '请按开发板实际装配的存储器选择烧录介质。',
     families: chipFamilies.kendryte,
   },
 ];

@@ -197,7 +197,7 @@ export function V2Interface({
               !sameUsb(retained.usb, previous.usb) ||
               deviceSignature(retained.profile) !== deviceSignature(previous.profile))
           ) {
-            // Invalidate the old target's medium and confirmations even if its port key is reused.
+            // Invalidate device-specific choices and confirmations even if its port key is reused.
             selectUsb(null);
           }
           if (!selection.current) {

@@ -1254,6 +1254,46 @@ def test_reselect_local_image(page, results):
     results.append('F101 恢复上次镜像后可重新点击本地文件或系统镜像，取消保留原文件，换镜像保留引导包')
 
 
+def test_k230_medium(page, results):
+    page.reload()
+    page.get_by_role('navigation', name='工作台导航').get_by_role('button', name='单台烧录').click()
+    page.locator('.maker-grid').get_by_role('button', name='嘉楠').click()
+    page.locator('[data-model="K230"]').click()
+    page.evaluate("""pageFixture.usb=[3,4].map(p=>({key:'1:'+p,flasherKind:'k230',vid:0x29f1,
+        pid:0x0230,bus:1,port:String(p),mode:'bootrom / loader',chip:'K230',dfuAlternates:[]}))""")
+    next_step = page.locator('.v2-foot-actions .v2-primary')
+    confirm = page.locator('#v2-confirm-flash')
+    devices = page.locator('.vi-device')
+    storage = page.locator('.v2w-confirm-panel .v2w-facts > div').filter(has_text='目标存储')
+    for medium, route, filename in [
+        ('eMMC', 'KDImage 分区包', 'test.kdimg'),
+        ('SD', 'RAW 整盘', 'test.img'),
+    ]:
+        page.locator(f'[data-medium="{medium}"]').click()
+        next_step.click()
+        page.get_by_role('button', name=route, exact=True).click()
+        page.evaluate("name => pageFixture.nextFile = 'C:/qa/' + name", filename)
+        page.locator('.vendor-file[data-imager-drop="image"] button').click()
+        next_step.click()
+        expect(devices).to_have_count(2)
+        for row in devices.all():
+            row.click()
+            expect(row.get_by_role('radio')).to_be_checked()
+            expect(page.locator('.vendor-field select')).to_have_count(0)
+            expect(storage.locator('dd')).to_have_text(medium)
+            expect(confirm).to_be_enabled()
+        if medium == 'eMMC':
+            page.locator('#v2-step-2').click()
+    assert 'workbench_start_flash' not in page.evaluate('pageFixture.calls')
+    confirm.click()
+    page.get_by_role('dialog', name='核对设备与备份').get_by_role('button', name='确认', exact=True).click()
+    page.wait_for_function('!!pageFixture.singleFlash')
+    call = page.evaluate('pageFixture.singleFlash')
+    assert call['singlePort']['medium'] == 'SD' and call['singlePort']['key'] == '1:4'
+    assert call['options']['vendorSetup'] == {'route': 'k230-raw', 'medium': 'sdcard', 'targetKey': '1:4'}
+    results.append('K230 沿用开发板介质，返回修改后以新介质和当前 USB 端口提交')
+
+
 def test_emmc_families(page, results, capture):
     next_step = page.locator('.v2-foot-actions .v2-primary')
     for vendor, expected_count, default in [
@@ -1833,22 +1873,6 @@ def test_pages(page, results, capture):
                 expect(next_step).to_be_enabled()
                 page.locator('#v2-step-2').click()
                 results.append('NXP 缺保存配方时提示所需参数，改用独立 UUU 脚本可以预检')
-            if model == 'K230':
-                routes.nth(1).click()
-                page.evaluate("""pageFixture.nextFile='C:/qa/k230.img';
-                    pageFixture.usb=[3,4].map(p=>({key:'1:'+p,flasherKind:'k230',vid:0x29f1,pid:1,
-                    bus:1,port:String(p),mode:'loader',chip:'K230',dfuAlternates:[]}))""")
-                button('选择文件').click()
-                next_step.click()
-                expect(page.locator('.vi-device')).to_have_count(2)
-                for row in page.locator('.vi-device').all():
-                    row.click()
-                    expect(next_step).to_be_disabled()
-                    page.locator('.vendor-field select').select_option('sdcard')
-                    expect(next_step).to_be_enabled()
-                expect(page.locator('.vi-device').nth(1).get_by_role('radio')).to_be_checked()
-                page.locator('#v2-step-2').click()
-                results.append('K230 两台设备依次选择，同一介质的确认只对当前端口生效')
         page.locator('.v2-foot-actions').get_by_role('button',name='上一步',exact=False).click()
         results.append(vendor+'：目标、介质、'+'、'.join(sources)+'与返回')
 
@@ -2168,6 +2192,7 @@ if __name__=='__main__':
             test_pages(page,report['checks'],capture)
             test_last_successful_image(page, report['checks'])
             test_reselect_local_image(page, report['checks'])
+            test_k230_medium(page, report['checks'])
             assert not report['pageErrors'], report['pageErrors']
             shells=[row for row in report['geometry'] if row['page'] in ('target-home','device-overview')]
             assert len(shells)==2 and all(abs(shells[0][k]-shells[1][k])<=1 for k in ('headerHeight','brandHeight','railWidth')), shells

@@ -110,16 +110,33 @@ test('DFU matches device and package Alternate and rejects ambiguous target or i
   assert.equal(vendorGate(s, inspect(s.route), u, 'target'), '');
   assert.equal(vendorFlashOptions(s, '').vendorSetup.address, s.address);
 });
-test('K230 default and USB port discovery do not select a medium', () => {
+test('K230 uses the board medium for both routes and requires the current USB target', () => {
+  const u = dev('k230', 'bootrom / loader');
+  for (const { route } of vendorRoutes.kendryte) {
+    const i = inspect(route);
+    for (const [label, medium] of [
+      ['eMMC', 'emmc'],
+      ['SD', 'sdcard'],
+      ['SPI NAND', 'spi_nand'],
+      ['SPI NOR', 'spi_nor'],
+    ]) {
+      const s = { ...defaultVendorSelection('kendryte', label), route };
+      assert.ok(vendorGate(s, i, u, 'target', null, label));
+      const selected = { ...s, targetKey: u.key };
+      assert.equal(vendorGate(selected, i, u, 'target', null, label), '');
+      assert.deepEqual(vendorFlashOptions(selected, '').vendorSetup, {
+        route,
+        medium,
+        targetKey: u.key,
+      });
+      assert.ok(vendorGate(selected, i, { ...u, key: '1:4' }, 'target', null, label));
+      const changed = label === 'SD' ? 'eMMC' : 'SD';
+      assert.ok(vendorGate(selected, i, u, 'target', null, changed));
+    }
+  }
   const s = defaultVendorSelection('kendryte');
   const i = inspect(s.route);
-  const u = dev('k230', 'bootrom / loader');
-  assert.ok(vendorGate(s, i, u, 'target'));
-  for (const medium of ['emmc', 'sdcard', 'spi_nand', 'spi_nor']) {
-    const selected = { ...s, medium, targetKey: u.key };
-    assert.equal(vendorGate(selected, i, u, 'target'), '');
-    assert.equal(vendorFlashOptions(selected, '').vendorSetup.medium, medium);
-    assert.ok(vendorGate(selected, i, { ...u, key: '1:4' }, 'target'));
-  }
+  assert.ok(vendorGate({ ...s, targetKey: u.key }, i, u, 'target'));
+  assert.ok(vendorGate({ ...s, medium: 'emmc' }, i, { ...u, key: '' }, 'target'));
   assert.ok(vendorGate({ ...s, medium: 'otp', targetKey: u.key }, i, u, 'target'));
 });

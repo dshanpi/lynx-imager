@@ -206,7 +206,7 @@ function platformRoutes(
       lastFlash,
     };
   }
-  const selection = defaultVendorSelection(preset.chipVendor);
+  const selection = defaultVendorSelection(preset.chipVendor, choice.medium);
   const routes = vendorRoutes[preset.chipVendor] ?? [];
   const lastFlash = readLastFlash(
     scope,
@@ -721,13 +721,13 @@ export function ImagerPage({
         const previous = routes.selection;
         const key = usb?.key ?? '';
         if (!previous || previous.targetKey === key) return routes;
-        if (previous.route === 'rk-emmc') {
+        if (previous.route === 'rk-emmc' || previous.route.startsWith('k230-')) {
           return { ...routes, selection: { ...previous, targetKey: key } };
         }
         if (!previous.targetKey) return routes;
         return {
           ...routes,
-          selection: { ...previous, targetKey: '', medium: '', alt: '', address: '' },
+          selection: { ...previous, targetKey: '', alt: '', address: '' },
         };
       });
       setSelected(device && usb ? { device, usb } : null);
@@ -1342,7 +1342,6 @@ export function ImagerPage({
                           selected &&
                           selection.route !== 'rk-emmc' && (
                             <VendorTargetPanel
-                              targetMedium={choice?.medium}
                               selection={selection}
                               inspection={inspection}
                               usb={selected.usb}
@@ -1421,9 +1420,6 @@ export function ImagerPage({
                   eraseEmmcUserArea: board.route === 'rockchip_raw_emmc',
                   targetDetails: selection
                     ? [
-                        ...(selection.medium
-                          ? [['目标介质', selection.medium] as [string, string]]
-                          : []),
                         ...(selection.alt !== ''
                           ? [['DFU Alternate', selection.alt] as [string, string]]
                           : []),

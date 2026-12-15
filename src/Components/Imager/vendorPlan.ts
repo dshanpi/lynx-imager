@@ -37,10 +37,20 @@ export const vendorRoutes: Partial<Record<Family, Array<{ route: VendorRoute; la
     { route: 'k230-raw', label: 'RAW 整盘' },
   ],
 };
-export function defaultVendorSelection(vendor: Family): VendorSelection {
+const k230Media = [
+  ['emmc', 'eMMC'],
+  ['sdcard', 'SD'],
+  ['spi_nand', 'SPI NAND'],
+  ['spi_nor', 'SPI NOR'],
+] as const;
+
+export function defaultVendorSelection(vendor: Family, targetMedium?: string): VendorSelection {
   return {
     route: vendorRoutes[vendor]?.[0].route ?? 'rk-update',
-    medium: '',
+    medium:
+      vendor === 'kendryte'
+        ? (k230Media.find(([, label]) => label === targetMedium)?.[0] ?? '')
+        : '',
     alt: '',
     address: '',
     targetKey: '',
@@ -55,12 +65,6 @@ export async function inspectVendorImage(
 ): Promise<VendorInspection> {
   return invokeCommand('imager_inspect_vendor_image', { route, path });
 }
-export const k230Media = [
-  ['emmc', 'eMMC'],
-  ['sdcard', 'SD 卡'],
-  ['spi_nand', 'SPI NAND'],
-  ['spi_nor', 'SPI NOR'],
-] as const;
 export function vendorFlashOptions(
   s: VendorSelection,
   loaderPath: string,
@@ -170,9 +174,14 @@ export function vendorTargetGate(
     }
   }
   if (s.route.startsWith('k230-')) {
-    if (usb.flasherKind !== 'k230') return '请选择 K230 设备';
-    if (!k230Media.some(([id]) => id === s.medium) || s.targetKey !== usb.key)
-      return '请选择这块单板实际使用的存储介质';
+    if (usb.flasherKind !== 'k230' || !usb.key || s.targetKey !== usb.key)
+      return '请重新选择 K230 设备';
+    if (
+      !k230Media.some(
+        ([id, label]) => id === s.medium && (targetMedium === undefined || label === targetMedium)
+      )
+    )
+      return '请返回「开发板」选择存储介质';
   }
   if (s.route.startsWith('st-')) {
     if (usb.flasherKind !== 'dfu-util') return '请选择 USB DFU 设备';

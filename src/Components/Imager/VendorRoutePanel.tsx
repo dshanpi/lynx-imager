@@ -5,7 +5,6 @@ import type {
 } from '../../Platform/IPC/contracts/Workbench';
 import {
   defaultVendorSelection,
-  k230Media,
   vendorRoutes,
   type VendorInspection,
   type VendorSelection,
@@ -28,7 +27,6 @@ interface RouteProps {
   onChooseLoader: () => void;
 }
 interface TargetProps {
-  targetMedium?: string;
   selection: VendorSelection;
   onChange: (next: VendorSelection) => void;
   inspection?: VendorInspection | null;
@@ -49,7 +47,7 @@ const descriptions: Record<VendorSelection['route'], string> = {
   'nxp-configured': '选择单板已保存 UUU 配置要求的输入文件。目标介质和执行顺序由单板配置决定。',
   'st-dfuse': '从 DfuSe 容器读取 Alternate、元素地址与长度，在设备连接时核对目标。',
   'st-raw': '选择平铺的 .bin 或 .img。连接设备后需要指定 Alternate 和板卡文档中的写入地址。',
-  'k230-kdimage': '解析 KDImage 分区表、目标偏移和文件边界，连接后选择板卡的存储介质。',
+  'k230-kdimage': '解析 KDImage 分区表、目标偏移和文件边界，按分区写入所选介质。',
   'k230-raw': '整个文件从所选介质的偏移 0 写入。请核对实际板型和介质。',
 };
 export function VendorRoutePanel({
@@ -89,7 +87,8 @@ export function VendorRoutePanel({
                 key={route}
                 aria-pressed={s.route === route}
                 onClick={() => {
-                  if (route !== s.route) onChange({ ...defaultVendorSelection(vendor), route });
+                  if (route !== s.route)
+                    onChange({ ...defaultVendorSelection(vendor), route, medium: s.medium });
                 }}
               >
                 {label}
@@ -215,7 +214,6 @@ export function VendorRoutePanel({
   );
 }
 export function VendorTargetPanel({
-  targetMedium,
   selection: s,
   onChange,
   usb,
@@ -226,7 +224,7 @@ export function VendorTargetPanel({
   const patch = (p: Partial<VendorSelection>) =>
     onChange({
       ...s,
-      ...(s.targetKey !== key ? { alt: '', address: '', medium: '' } : {}),
+      ...(s.targetKey !== key ? { alt: '', address: '' } : {}),
       ...p,
       targetKey: key,
     });
@@ -286,35 +284,6 @@ export function VendorTargetPanel({
       </section>
     );
   }
-  if (s.route.startsWith('k230-'))
-    return (
-      <section className="vendor-detail">
-        <h3>选择实际存储介质</h3>
-        <label className="vendor-field">
-          单板存储
-          <select
-            value={current ? s.medium : ''}
-            disabled={!usb}
-            onChange={(e) => patch({ medium: e.target.value })}
-          >
-            <option value="">按板卡实际配置选择</option>
-            {k230Media
-              .filter(
-                ([, label]) =>
-                  !targetMedium ||
-                  label === targetMedium ||
-                  (targetMedium === 'SD' && label === 'SD 卡')
-              )
-              .map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-          </select>
-        </label>
-        <p>USB 枚举仅识别烧录端口。容量与块大小由 Loader 在介质探测时返回。</p>
-      </section>
-    );
   if (s.route.startsWith('nxp-'))
     return (
       <section className="vendor-detail">

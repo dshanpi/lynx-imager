@@ -12,7 +12,6 @@ import { models } from './targetCatalog';
 import {
   defaultVendorSelection,
   inspectVendorImage,
-  k230Media,
   vendorFlashOptions,
   vendorGate,
   vendorRoutes,
@@ -157,13 +156,11 @@ export function BatchRecipeForm({
     } else {
       const inspection = await inspectVendorImage(route.id, image);
       const selection = {
-        ...defaultVendorSelection(vendor!.value),
+        ...defaultVendorSelection(vendor!.value, medium),
         route: route.id,
         uuuRecipe,
         alt: route.id === 'st-dfuse' ? String(inspection.alternates[0] ?? '') : alt,
         address,
-        medium:
-          k230Media.find(([, label]) => label === (medium === 'SD' ? 'SD 卡' : medium))?.[0] ?? '',
       };
       const issue = vendorGate(selection, inspection);
       if (issue) throw new Error(issue);

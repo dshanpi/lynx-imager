@@ -120,9 +120,9 @@ def run(ui, fixtures):
     board('canaan-k230','CanMV-K230','kendryte')
     pick(f['kd']);ui.text('bootfs');ready();ui.save('k230-kdimage')
     route('RAW 整盘');pick(f['kd']);ui.text('请选择未封装');blocked()
-    pick(f['raw'],True);target();ui.text('选择实际存储介质');blocked()
-    field(sel,'sdcard');ready();ui.save('k230-raw-medium')
-    field(sel,'');blocked()
+    pick(f['raw'],True);target();ready()
+    assert not ui.js("return !!document.querySelector(arguments[0])",sel)
+    ui.save('k230-raw-medium')
 
     # Submit every configuration through the real confirmation UI. The isolated
     # test build intercepts the write IPC before any board adapter can run.
@@ -149,8 +149,6 @@ def run(ui, fixtures):
             field(sel,'0' if name=='st-dfuse' else '3')
             if name=='st-raw':
                 field('.vendor-detail .vendor-field input','0x08001000')
-        if name.startswith('k230-'):
-            field(sel,'spi_nor' if name=='k230-kdimage' else 'sdcard')
         ready()
         if name=='rk-emmc':
             ui.js("localStorage.setItem('lynx-imager.skip-write-reminder.v1','1')")
