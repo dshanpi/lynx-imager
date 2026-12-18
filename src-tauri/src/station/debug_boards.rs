@@ -8,6 +8,17 @@ pub struct DebugBoard {
     pub(super) name: String,
     pub(super) serial: Option<SerialIdentity>,
     pub(super) power: Option<power::PowerBinding>,
+    // Keep the extra grant outside the legacy, deny_unknown_fields power record.
+    #[serde(default)]
+    pub(super) agent_power_read_only: bool,
+}
+
+impl DebugBoard {
+    pub(super) fn can_read_power(&self) -> bool {
+        self.power
+            .as_ref()
+            .is_some_and(|b| b.agent_control || self.agent_power_read_only)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -45,6 +56,7 @@ pub(super) fn initialize(config: &mut Config) -> bool {
             let board = &mut port.boards.get_mut(&port.selected).unwrap()[0];
             board.serial = port.serial.take();
             board.power = port.power.take();
+            board.agent_power_read_only = false;
             changed = true;
         }
     }
@@ -150,9 +162,11 @@ mod tests {
             port: port.into(),
             ..Default::default()
         };
-        let recipe = |name: &str| json!({
-            "name":name, "model":"RK3576", "kind":"openrockcli", "medium":"eMMC", "image":"test.img", "options":{}
-        });
+        let recipe = |name: &str| {
+            json!({
+                "name":name, "model":"RK3576", "kind":"openrockcli", "medium":"eMMC", "image":"test.img", "options":{}
+            })
+        };
         let legacy = json!({"recipes":{"RK":recipe("RK"),"Linux":recipe("Linux")},"power_control_enabled":true,"ports":{"P":{
             "physical":"usb-a","selected":"RK","routes":{"RK":"k","Linux":"k"},
             "enabled":true,"agentBind":false,"agentFlash":true,"serial":make_serial("COM7"),"power":relay(4,true)
@@ -222,6 +236,7 @@ mod tests {
                 None,
                 Some(serde_json::from_value(relay(pin, false)).unwrap()),
                 &devices,
+                Default::default(),
             )
         };
         assert!(bind_power(&mut s, 4).is_err());

@@ -1,4 +1,5 @@
 import { EmmcErase } from './EmmcErase';
+import { A1Partitions } from './A1Partitions';
 import { invokeCommand } from '../../Platform/IPC';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LynxIcon } from '../../CoreUI';
@@ -26,6 +27,7 @@ const makerMarks: Record<string, string> = {
 };
 
 interface Props {
+  allowPartitions?: boolean;
   active: boolean;
   choice: TargetChoice | null;
   onChoice: (next: TargetChoice | null) => void;
@@ -78,6 +80,7 @@ function preparation(vendor: string, medium: string): string[][] {
 }
 
 export function V2BoardPicker({
+  allowPartitions,
   active,
   choice,
   onChoice,
@@ -371,6 +374,9 @@ export function V2BoardPicker({
                         ? '选择介质后查看镜像和引导文件要求。'
                         : '此型号可使用电脑读卡器写入 TF / SD 卡。'}
                     </p>
+                  )}
+                  {allowPartitions && choice?.medium === 'eMMC' && choice.model === 'RK3576' && (
+                    <A1Partitions />
                   )}
                   {choice?.medium === 'eMMC' && part.vendor === 'rockchip' && (
                     <EmmcErase model={part.name} />

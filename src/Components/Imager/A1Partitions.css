@@ -1,0 +1,194 @@
+.a1-maintenance .a1-launch {
+  background: var(--lynx-accent-subtle);
+  color: var(--color-accent-ink, var(--lynx-text-primary));
+  border-color: var(--lynx-border);
+  font-weight: 600;
+  min-height: 38px;
+}
+.a1-launch span {
+  font-size: 12px;
+  font-weight: 400;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--lynx-border-strong);
+}
+dialog.emmc-dialog.a1-dialog {
+  width: min(690px, calc(100vw - 32px));
+  font-size: 14px;
+}
+.a1-dialog .emmc-body {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overscroll-behavior: contain;
+}
+.a1-dialog .emmc-head {
+  padding: 18px 24px;
+}
+.a1-badge,
+.a1-dialog .emmc-section-title span,
+.a1-path,
+.a1-dialog summary {
+  font-size: 13px;
+  color: var(--lynx-text-secondary);
+}
+.a1-badge {
+  margin-inline-start: auto;
+  background: var(--lynx-bg-subtle);
+  border-radius: 6px;
+  padding: 4px 9px;
+}
+.a1-dialog summary {
+  cursor: pointer;
+}
+.a1-dialog button {
+  padding: 7px 12px;
+  white-space: nowrap;
+}
+.a1-dialog button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.a1-dialog .a1-primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.a1-dialog .a1-primary:not(:disabled):hover {
+  background: var(--lynx-accent-hover);
+}
+.a1-table {
+  border: 1px solid var(--lynx-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.a1-row {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr 0.9fr 0.45fr;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--lynx-divider, var(--lynx-border));
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.a1-row:first-child {
+  color: var(--lynx-text-secondary);
+  background: var(--lynx-bg-subtle);
+  font-size: 12px;
+}
+.a1-row:last-child {
+  border: 0;
+}
+.a1-row > :last-child {
+  text-align: right;
+  color: var(--lynx-text-secondary);
+}
+.a1-row[data-write='true'] > :last-child {
+  color: light-dark(#994716, #f2b97e);
+}
+.a1-dialog .a1-lock,
+.a1-dialog .a1-risk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.a1-lock {
+  background: var(--lynx-accent-subtle);
+  color: var(--color-accent-ink, var(--lynx-text-primary));
+}
+.a1-risk {
+  background: light-dark(#fff6e6, #3a3026);
+  color: light-dark(#854610, #ffd8a4);
+  border-radius: 8px;
+}
+.a1-modes {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: 8px;
+}
+.a1-dialog .a1-modes button {
+  color: var(--lynx-text-primary);
+  background: var(--lynx-bg-surface);
+  border-color: var(--lynx-border);
+  font-size: 13px;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.a1-dialog .a1-modes button[aria-pressed='true'] {
+  background: var(--lynx-accent-subtle);
+  border-color: var(--lynx-accent);
+  font-weight: 600;
+}
+.a1-modes small {
+  color: var(--lynx-text-secondary);
+  font-size: 12px;
+}
+.a1-file {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.a1-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.a1-path span {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  user-select: text;
+  margin-top: 4px;
+}
+.a1-digests {
+  padding: 10px;
+  background: var(--lynx-bg-subtle);
+  margin-top: 5px;
+  border-radius: 6px;
+}
+.a1-digests code {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  user-select: text;
+}
+.a1-confirm {
+  display: grid;
+  gap: 9px;
+}
+.a1-dialog .a1-confirm label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  cursor: pointer;
+}
+.a1-confirm input[type='text'] {
+  font: inherit;
+  width: 145px;
+  min-height: 34px;
+  border-radius: 6px;
+  padding: 3px 9px;
+  color: var(--lynx-text-primary);
+  background: var(--lynx-bg-surface);
+  border: 1px solid var(--lynx-border-strong);
+}
+.a1-confirm input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--lynx-accent);
+}
+.a1-recover .emmc-section-title {
+  margin-top: 8px;
+}
+.a1-dialog progress {
+  width: 100%;
+  accent-color: var(--lynx-accent);
+}

@@ -1213,6 +1213,7 @@ export function ImagerPage({
           <fieldset className="v2-control-area" disabled={!!busy}>
             {step === 1 && (
               <V2BoardPicker
+                allowPartitions={!platformOnly}
                 showManufacturers={showManufacturers}
                 manufacturer={manufacturer}
                 onManufacturer={(id) => {

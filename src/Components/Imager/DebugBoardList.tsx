@@ -5,6 +5,7 @@ import type { DebugBoard, StationPort } from '../../Platform/IPC/contracts/Stati
 import { debugBoardLabel, stationPortLabel } from './stationPortLabel';
 import type { PanelProps } from './StationPanel';
 import { PowerBindingForm } from './PowerBindingForm';
+import type { PowerMeter } from './PowerMeter';
 import { SerialBindingForm } from './SerialBindingForm';
 import { PortBindingPopover } from './PortBindingPopover';
 import { formatErrorMessage } from '../../Utils';
@@ -15,6 +16,7 @@ interface Props {
   boards: DebugBoard[];
   busy: boolean;
   powerEnabled: boolean;
+  meter: PowerMeter;
   data: PanelProps['data'];
   sendingPower: boolean;
   onPower: ComponentProps<typeof PowerBindingForm>['onPower'];
@@ -90,7 +92,7 @@ function RemoveDebugBoard({ name, port, board, busy, run }: Pick<Props, 'name' |
   </>;
 }
 
-export function DebugBoardList({ name, port, boards, busy, powerEnabled, data, sendingPower, run, onPower }: Props) {
+export function DebugBoardList({ name, port, boards, busy, powerEnabled, meter, data, sendingPower, run, onPower }: Props) {
   const location = stationPortLabel(name);
   return (
     <div className="port-board-list">
@@ -98,6 +100,7 @@ export function DebugBoardList({ name, port, boards, busy, powerEnabled, data, s
         const displayName = boards.length > 1 ? debugBoardLabel(board.name) : '';
         const title = [location, displayName].filter(Boolean).join(' / ');
         const context = [location, port.selected, displayName].filter(Boolean).join(' / ');
+        const reading = port.enabled && powerEnabled && !busy ? meter.forBoard(board) : null;
         return (
           <div key={board.id} className="port-board" role="group" aria-label={displayName || '调试板'}>
             {displayName && <div className="port-board-heading">
@@ -110,12 +113,19 @@ export function DebugBoardList({ name, port, boards, busy, powerEnabled, data, s
               {(close) => <SerialBindingForm name={name} board={board} product={port.selected}
                 data={data} busy={busy} run={run} onClose={close} />}
             </PortBindingPopover>
-            <PortBindingPopover key={String(data.powerControlEnabled)} title="电源绑定" context={context} wide
-              disabled={busy || !powerEnabled} triggerLabel={title + ' 的电源：' + (board.power ? 'GPIO' + board.power.gpio : '未绑定')}
-              trigger={board.power ? 'GPIO' + board.power.gpio : '绑定电源'}>
-              {(close) => <PowerBindingForm key={JSON.stringify(board.power)} name={name} board={board} product={port.selected} context={context}
-                data={data} busy={busy || !powerEnabled} run={run} sendingPower={sendingPower} onPower={onPower} onClose={close} />}
-            </PortBindingPopover>
+            <div className="port-board-power">
+              <PortBindingPopover key={String(data.powerControlEnabled)} title="电源绑定" context={context} wide
+                disabled={busy || !powerEnabled} triggerLabel={title + ' 的电源：' + (board.power ? 'GPIO' + board.power.gpio : '未绑定')}
+                trigger={board.power ? 'GPIO' + board.power.gpio : '绑定电源'}>
+                {(close) => <PowerBindingForm key={JSON.stringify([board.power, board.agentPowerReadOnly])} name={name} board={board} product={port.selected} context={context}
+                  reading={reading} enableMeter={() => meter.setEnabled(true)}
+                  data={data} busy={busy || !powerEnabled} run={run} sendingPower={sendingPower} onPower={onPower} onClose={close} />}
+              </PortBindingPopover>
+              {reading && <small className="port-current-value" data-valid={!!reading.voltage}
+                title={reading.error || (reading.voltage ? reading.voltage + ' · ' + reading.power : undefined)}>
+                {reading.label}
+              </small>}
+            </div>
           </div>
         );
       })}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { QuickFlash } from './QuickFlash';
 import { PortPanel } from './PortPanel';
+import { SerialConsole } from './SerialConsole';
 import { BatchPanel } from './BatchPanel';
 import { StationHistory } from './StationHistory';
 import { invokeCommand } from '../../Platform/IPC';
@@ -53,7 +54,7 @@ export function SaveRecipe({
   );
 }
 
-type StationView = 'quick' | 'ports' | 'ai' | 'batch' | 'history';
+type StationView = 'quick' | 'ports' | 'serial' | 'ai' | 'batch' | 'history';
 const titles = {
   quick: '选择烧录设备',
   ports: '端口管理',
@@ -62,6 +63,7 @@ const titles = {
 };
 interface StationPanelProps {
   mode: StationView;
+  onOpenMcp: () => void;
   onOpenPorts: () => void;
   onOpenWizard: () => void;
   onOpenRecords: () => void;
@@ -73,6 +75,7 @@ interface StationPanelProps {
 }
 export function StationPanel({
   mode,
+  onOpenMcp,
   onOpenPorts,
   onOpenWizard,
   onOpenRecords,
@@ -146,6 +149,9 @@ export function StationPanel({
     } finally {
       setBusy(false);
     }
+  }
+  if (mode === 'serial') {
+    return <SerialConsole station={snapshot} stationError={pollError} onOpenMcp={onOpenMcp} />;
   }
   if (mode === 'ai')
     return (

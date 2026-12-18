@@ -1,5 +1,5 @@
 interface ImportMeta {
-  readonly env: { readonly VITE_LYNX_LOCAL_BUILD?: string };
+  readonly env: { readonly VITE_LYNX_LOCAL_BUILD?: string; readonly VITE_LYNX_UI_TEST?: string };
 }
 
 declare module '*.css' {

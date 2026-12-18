@@ -135,6 +135,30 @@ export interface ResolvedSerialPort {
   interfaceNumber: number | null;
 }
 
+export type SerialAccess = 'off' | 'read' | 'readWrite';
+type SerialSessionKey = { port: string; sessionId: string };
+export type ConsoleSession = SerialSessionKey & {
+  baudRate: number;
+  connected: boolean;
+  access: SerialAccess;
+  rx: number;
+  tx: number;
+  endCursor: number;
+};
+export type ConsoleAction =
+  | { kind: 'open'; device: ResolvedSerialPort; baudRate: number }
+  | (SerialSessionKey & (
+    | { kind: 'close' }
+    | { kind: 'share'; access: SerialAccess; lan: boolean }
+    | { kind: 'send'; text: string }
+  ));
+export type ConsoleOutput = SerialSessionKey & {
+  nextCursor: number;
+  lost: boolean;
+  hasMore: boolean;
+  frames: { source: 'rx' | 'agent' | 'user'; data: number[] }[];
+};
+
 export type HardwareMonitorRunState =
   'stopped' | 'starting' | 'running' | 'paused' | 'waiting' | 'reconnecting' | 'stopping' | 'error';
 
@@ -1010,17 +1034,11 @@ export interface IpcCommandMap
   // ─── Serial port commands ──────────────────────────────
 
   /** List available serial ports */
-  serial_list_ports: IpcCommandSpec<
-    undefined,
-    Array<{
-      name: string;
-      vid: number;
-      pid: number;
-      manufacturer: string;
-      description: string;
-      serialNumber: string;
-      interfaceNumber: number | null;
-    }>
+  serial_list_ports: IpcCommandSpec<undefined, ResolvedSerialPort[]>;
+  serial_console_action: IpcCommandSpec<{ action: ConsoleAction }>;
+  serial_console_view: IpcCommandSpec<
+    { port: string | null; sessionId: string | null; cursor: number | null },
+    { sessions: ConsoleSession[]; output: ConsoleOutput | null }
   >;
 
   /** Open a serial port */

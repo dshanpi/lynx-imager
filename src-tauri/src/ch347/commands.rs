@@ -250,7 +250,46 @@ fn is_ch347f_entry(entry: &serde_json::Value) -> bool {
     entry["chipType"].as_u64() == Some(2)
 }
 
-/// Verify the opened controller again before driving the single requested relay.
+/// Keep identity verification and the entire transfer under one driver lock.
+fn with_bound_controller<T>(
+    state: &Ch347State,
+    index: u32,
+    controller: &str,
+    operation: impl FnOnce(&Ch347Ffi) -> Result<T, String>,
+) -> Result<T, String> {
+    open_core(state, index)?;
+    let result = state.with_driver(index, |ffi| unsafe {
+        let entry = build_device_entry(ffi, index);
+        if !is_ch347f_entry(&entry) || entry["controllerId"].as_str() != Some(controller) {
+            return Err("电源控制器已变化，请重新检测".into());
+        }
+        operation(ffi)
+    });
+    let closed = close_core(state, index);
+    result.and_then(|value| closed.map(|_| value))
+}
+
+pub(crate) fn read_bound_power(
+    state: &Ch347State,
+    index: u32,
+    controller: &str,
+    gpios: &[u8],
+) -> Result<Vec<crate::hardware_monitor::ChannelSnapshot>, String> {
+    with_bound_controller(state, index, controller, |ffi| unsafe {
+        if !to_bool((ffi.i2c_set)(index, 1)) { // 100 kHz
+            return Err("I2C 初始化失败".into());
+        }
+        crate::hardware_monitor::read_power_channels(gpios, |address, register| {
+            let request = [address << 1, register];
+            let mut word = [0u8; 2];
+            if !to_bool((ffi.stream_i2c)(index, 2, request.as_ptr(), 2, word.as_mut_ptr())) {
+                return Err("CH347_I2C_FAILED".into());
+            }
+            Ok(word)
+        })
+    })
+}
+
 pub(crate) fn write_bound_relay(
     state: &Ch347State,
     index: u32,
@@ -258,19 +297,13 @@ pub(crate) fn write_bound_relay(
     mask: u8,
     high: bool,
 ) -> Result<(), String> {
-    open_core(state, index)?;
-    let result = state.with_driver(index, |ffi| unsafe {
-        let entry = build_device_entry(ffi, index);
-        if !is_ch347f_entry(&entry) || entry["controllerId"].as_str() != Some(controller) {
-            return Err("电源控制器已变化，请重新检测".into());
-        }
+    with_bound_controller(state, index, controller, |ffi| unsafe {
         let (enable, dir, data) = super::relay_output(mask, high);
         if !to_bool((ffi.gpio_set)(index, enable, dir, data)) {
             return Err("GPIO set failed".into());
         }
         Ok(())
-    });
-    result.and(close_core(state, index))
+    })
 }
 
 /// List available CH347 devices (scans indices 0-15, matches reference code EnumDevice)

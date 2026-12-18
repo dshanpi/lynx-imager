@@ -8,6 +8,7 @@ use tauri::{Emitter, Manager};
 
 pub fn manage_runtime_state(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder
+        .manage(crate::imager_ab1::Ab1State::default())
         .manage(AdbState(Default::default()))
         .manage(Arc::new(adb::transfer::AdbTransferState::default()))
         .manage(crate::flash::mass::MassProductionState::new())

@@ -574,18 +574,41 @@ fn read_channel(
     channel: usize,
     identified: &mut bool,
 ) -> ChannelSnapshot {
+    sample_channel(channel, identified, &mut |address, register| {
+        read_word(state, index, address, register)
+    })
+}
+
+/// Short-lived Imager reads never initialize the display or drive its GPIOs.
+/// Recheck the sensor identity even when the same USB index was seen last time.
+pub(crate) fn read_power_channels(
+    gpios: &[u8],
+    mut read: impl FnMut(u8, u8) -> Result<[u8; 2], String>,
+) -> Result<Vec<ChannelSnapshot>, String> {
+    gpios.iter().map(|gpio| {
+        let channel = RELAY_GPIOS.iter().position(|pin| pin == gpio)
+            .ok_or_else(|| "无效的电源通道".to_owned())?;
+        Ok(sample_channel(channel, &mut false, &mut read))
+    }).collect()
+}
+
+fn sample_channel(
+    channel: usize,
+    identified: &mut bool,
+    read: &mut impl FnMut(u8, u8) -> Result<[u8; 2], String>,
+) -> ChannelSnapshot {
     let address = I2C_ADDRESSES[channel];
     let result = (|| {
         if !*identified {
-            let manufacturer = u16::from_be_bytes(read_word(state, index, address, 0xfe)?);
-            let die = u16::from_be_bytes(read_word(state, index, address, 0xff)?);
+            let manufacturer = u16::from_be_bytes(read(address, 0xfe)?);
+            let die = u16::from_be_bytes(read(address, 0xff)?);
             validate_identity(address, manufacturer, die)?;
             *identified = true;
         }
-        let configuration = u16::from_be_bytes(read_word(state, index, address, 0x00)?);
+        let configuration = u16::from_be_bytes(read(address, 0x00)?);
         validate_configuration(address, configuration)?;
-        let raw_bus = u16::from_be_bytes(read_word(state, index, address, 0x02)?);
-        let raw_shunt = i16::from_be_bytes(read_word(state, index, address, 0x01)?);
+        let raw_bus = u16::from_be_bytes(read(address, 0x02)?);
+        let raw_shunt = i16::from_be_bytes(read(address, 0x01)?);
         measurement(channel, raw_bus, raw_shunt)
     })();
     match result {
@@ -1142,6 +1165,36 @@ mod tests {
     #[test]
     fn generated_font_contains_antialiased_coverage() {
         assert!(FONT_BYTES.iter().any(|alpha| *alpha > 0 && *alpha < 255));
+    }
+
+    #[test]
+    fn bound_power_reads_only_selected_sensors_and_keeps_errors_per_pin() {
+        let mut requests = Vec::new();
+        let readings = read_power_channels(&[7, 4, 6], |addr, register| {
+            requests.push((addr, register));
+            if addr == 0x40 {
+                return Err("CH347_I2C_FAILED".to_owned());
+            }
+            let value: u16 = match register {
+                0xfe => 0x5449,
+                0xff => 0x2261,
+                0x00 => 0x4127,
+                0x02 => 4000,
+                0x01 if addr == 0x43 => (-600i16) as u16,
+                0x01 => 0,
+                _ => panic!("unexpected register"),
+            };
+            Ok(value.to_be_bytes())
+        }).unwrap();
+        assert_eq!(requests.len(), 11);
+        assert!(!requests.iter().any(|(address, _)| *address == 0x41));
+        assert_eq!(readings[0].relay_gpio, 7);
+        assert_eq!(readings[0].bus_voltage_v, Some(5.0));
+        assert!((readings[0].power_w.unwrap() + 0.5).abs() < 1e-9);
+        assert_eq!(readings[1].status, "error");
+        assert_eq!(readings[1].current_a, None);
+        assert_eq!(readings[2].current_a, Some(0.0));
+        assert!(read_power_channels(&[3], |_, _| panic!("invalid GPIO")).is_err());
     }
 
     #[test]

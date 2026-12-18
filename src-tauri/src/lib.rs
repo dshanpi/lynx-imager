@@ -23,10 +23,13 @@ mod hardware_safety;
 mod hotplug;
 mod imager_card;
 mod station;
+#[cfg(all(windows, feature = "a1-ui-test"))]
+pub use station::ui_test::run_ui_test;
 pub use imager_card::entry as card_worker_entry;
 mod imager_board_loader;
 mod imager_drivers;
 mod imager_emmc;
+mod imager_ab1;
 mod imager_f101_xip;
 mod imager_inspect;
 mod imager_layout;
@@ -79,6 +82,11 @@ pub fn run() {
         eprintln!("LYNX_FATAL_PANIC location=redacted fingerprint={fingerprint}");
         log::error!("LYNX_FATAL_PANIC location=redacted fingerprint={fingerprint}");
     }));
+    let context = tauri::generate_context!();
+    let args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
+    if args.iter().any(|arg| arg.starts_with("--ab1-")) {
+        return imager_ab1::launch(context, &args);
+    }
     let mut builder = tauri::Builder::default();
     #[cfg(desktop)]
     {
@@ -121,7 +129,7 @@ pub fn run() {
         .setup(app_lifecycle::setup)
         .invoke_handler(invoke_handler::handler())
         .on_window_event(app_lifecycle::handle_window_event)
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(app_lifecycle::handle_run_event);
 }

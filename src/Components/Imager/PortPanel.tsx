@@ -13,6 +13,7 @@ import { batchFileName } from './BatchRecipeForm';
 import type { PanelProps } from './StationPanel';
 import { debugBoardLabel, stationPortLabel } from './stationPortLabel';
 import { AddDebugBoard, DebugBoardList } from './DebugBoardList';
+import { usePowerMeter } from './PowerMeter';
 import './PortPanel.css';
 
 const portStatus = {
@@ -42,9 +43,11 @@ export function PortPanel({
   const [pendingPowerControl, setPendingPowerControl] = useState<boolean | null>(null);
   const [powerControlError, setPowerControlError] = useState('');
   const [sendingPower, setSendingPower] = useState(false);
+  const meter = usePowerMeter(data, busy || editing !== null || sendingPower || pendingPowerControl !== null);
   const entries = Object.entries(data.ports);
   const canCreate = Object.keys(data.recipes).length > 0;
   async function togglePowerControl(enabled: boolean) {
+    if (!enabled) meter.setEnabled(false);
     setPendingPowerControl(enabled);
     setPowerControlError('');
     try {
@@ -102,6 +105,16 @@ export function PortPanel({
               onChange={(event) => void togglePowerControl(event.target.checked)}
             />
           </label>
+          {data.powerControlEnabled && (
+            <label className="ports-meter-toggle" title={meter.available
+              ? '每秒检测已绑定的通道，离开端口管理后停止'
+              : '请先为已启用的板子绑定电源'}>
+              电流检测
+              <input type="checkbox" role="switch" className="mcp-switch"
+                checked={meter.active} disabled={!meter.available || pendingPowerControl !== null}
+                onChange={(e) => meter.setEnabled(e.target.checked)} />
+            </label>
+          )}
           {canCreate && (
             <button
               type="button"
@@ -190,6 +203,7 @@ export function PortPanel({
                     </div>
                     <DebugBoardList key={JSON.stringify([name, port.selected])}
                       name={name} port={port} boards={boards} busy={busy || inUse}
+                      meter={meter}
                       powerEnabled={data.powerControlEnabled && pendingPowerControl === null}
                       data={data} run={run} sendingPower={sendingPower} onPower={sendPower}
                     />
@@ -200,12 +214,18 @@ export function PortPanel({
                         </span>
                       )}
                       {port.agentBind && <span data-granted>允许换配置</span>}
-                      {!port.agentFlash && !port.agentBind && <span>未授权烧录</span>}
+                      {port.agentSerial && (
+                        <span data-granted={port.enabled}>
+                          {port.enabled ? '允许修改串口' : '修改串口已暂停'}
+                        </span>
+                      )}
+                      {!port.agentFlash && !port.agentBind && !port.agentSerial && <span>未授权烧录</span>}
                       {boards.map((board) => {
                         if (!board.power) return null;
                         const paused = !port.enabled || !data.powerControlEnabled;
-                        const granted = !paused && board.power.agentControl;
-                        const status = paused ? '控电已暂停' : granted ? '允许控制电源' : '仅手动控电';
+                        const granted = !paused && (board.power.agentControl || !!board.agentPowerReadOnly);
+                        const status = paused ? '控电已暂停' : board.power.agentControl ? '允许控制电源'
+                          : board.agentPowerReadOnly ? '仅读取电源数据' : '仅手动控电';
                         const boardName = boards.length > 1 ? debugBoardLabel(board.name) : undefined;
                         return (
                           <span key={board.id} data-granted={granted} title={granted ? boardName : undefined}>
@@ -271,6 +291,7 @@ function PortEditor({
   const [scanError, setScanError] = useState('');
   const [agentFlash, setAgentFlash] = useState(port?.agentFlash ?? !portName);
   const [agentBind, setAgentBind] = useState(port?.agentBind ?? false);
+  const [agentSerial, setAgentSerial] = useState(port?.agentSerial ?? false);
   const [removing, setRemoving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -525,6 +546,17 @@ function PortEditor({
                 <small>Agent 可切换此口已绑定的配置，也可启用或停用此口。</small>
               </span>
             </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={agentSerial}
+                onChange={(event) => setAgentSerial(event.target.checked)}
+              />
+              <span>
+                <strong>允许 Agent 修改串口</strong>
+                <small>可查看本机串口并为此口当前配置下的调试板改绑。不会打开串口。</small>
+              </span>
+            </label>
           </div>
         </section>
         {removing ? (
@@ -572,6 +604,7 @@ function PortEditor({
                       enabled: port?.enabled ?? true,
                       agentFlash,
                       agentBind,
+                      agentSerial,
                       createOnly: !portName,
                     },
                   });

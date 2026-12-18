@@ -4,11 +4,14 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { LynxIcon } from './CoreUI/LynxIcon/LynxIcon';
 import { Popup } from './CoreUI';
 import { StationPanel } from './Components/Imager/StationPanel';
+import { uiTesting, useTestNavigation } from './Components/Imager/uiTest';
 import { HardwareCloseDialog } from './Components/Imager/HardwareCloseDialog';
 import { TaskRecords } from './Components/Imager/TaskRecords';
 import { StudioHeader } from './Components/Imager/StudioHeader';
 import { useCustomWindow, WindowControls } from './Components/Imager/WindowControls';
 import { FlashHome } from './Components/Imager/FlashHome';
+import { workspacePalette } from './Components/Imager/workspacePalette';
+import { Ab1Page, Ab1TaskWindow } from './Components/Imager/Ab1Page';
 import { OnlinePorts } from './Components/Imager/OnlinePorts';
 import { FirstLaunchIntro } from './Components/Imager/FirstLaunchIntro';
 import {
@@ -54,13 +57,15 @@ import './Components/Imager/ImagerStudio.css';
 import './Components/Imager/LynxAppearance.css';
 import './Components/Imager/ImagerMotion.css';
 
-type Workspace = 'home' | 'single' | 'batch' | 'history' | 'ports' | 'ai';
+type Workspace = 'home' | 'single' | 'batch' | 'history' | 'ports' | 'serial' | 'ai' | 'ab1';
 const workspaceNames = {
   home: '工作台概览',
   single: '单台烧录',
+  ab1: 'A/B 升级',
   batch: '批量烧录',
   history: '烧录记录',
   ports: '端口管理',
+  serial: '串口管理',
   ai: 'MCP 接口',
 };
 const navigation = [
@@ -70,6 +75,7 @@ const navigation = [
       ['home', 'workbench'],
       ['single', 'task'],
       ['batch', 'list'],
+      ['ab1', 'database'],
       ['history', 'history'],
     ],
   },
@@ -77,6 +83,7 @@ const navigation = [
     label: '连接',
     pages: [
       ['ports', 'plug'],
+      ['serial', 'terminal'],
       ['ai', 'agent'],
     ],
   },
@@ -193,38 +200,16 @@ const AppContent: React.FC = () => {
         document.getElementById('mcp-activity-title')?.scrollIntoView({ block: 'start' });
       });
   }
+  useTestNavigation(page, openMcp, activity.error);
   const [recordsOpen, setRecordsOpen] = useState(false);
   const openRecords = useCallback(() => setRecordsOpen(true), []);
   const settingsTrigger = useRef<HTMLElement | null>(null);
-  const workspaceStyle = {
-    '--color-background': currentColors.base,
-    '--color-surface': currentColors.mantle,
-    '--color-sidebar': currentColors.mantle,
-    '--color-subtle': currentColors.crust,
-    '--color-text': currentColors.text,
-    '--color-muted': currentColors.subtext0,
-    '--color-brand': currentColors.accentInk ?? currentColors.accent,
-    '--color-primary': currentColors.accent,
-    '--color-on-primary': currentColors.accentText,
-    '--color-selected': currentColors.interactiveActive,
-    '--color-selection-line': currentColors.accent,
-    '--color-focus': currentColors.accentInk ?? currentColors.accent,
-    '--color-border': currentColors.border,
-    '--color-divider': currentColors.surface1,
-    '--color-control-border': currentColors.overlay1,
-    '--color-connected': currentColors.success,
-    '--color-error': currentColors.error,
-    '--color-warning': currentColors.warning,
-    '--flash-progress': currentColors.flashProgress ?? currentColors.accent,
-    '--flash-progress-text': currentColors.flashProgressText ?? currentColors.accent,
-    '--color-chart-cpu': currentColors.accent,
-    '--color-chart-memory': currentColors.subtext0,
-  } as React.CSSProperties;
+  const workspaceStyle = workspacePalette(currentColors);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [stationRevision, setStationRevision] = useState(0);
   const [historyClearedAt, setHistoryClearedAt] = useState(0);
   useEffect(() => {
-    if (wizardBusy) return;
+    if (uiTesting || wizardBusy) return;
     let active = true;
     let checking = false;
     async function checkSchedule() {
@@ -261,6 +246,7 @@ const AppContent: React.FC = () => {
 
   // Load saved settings on mount
   useEffect(() => {
+    if (uiTesting) return;
     loadSettings().then(async (loadedSettings) => {
       if (loadedSettings.language) {
         i18n.changeLanguage(loadedSettings.language);
@@ -290,18 +276,19 @@ const AppContent: React.FC = () => {
 
   // Show window after initialization
   useEffect(() => {
-    showAppWindow();
+    if (!uiTesting) showAppWindow();
   }, []);
 
   // Check the signed public GitHub release feed shortly after startup.
-  useEffect(() => scheduleAutomaticUpdateCheck(), []);
+  useEffect(() => uiTesting ? undefined : scheduleAutomaticUpdateCheck(), []);
 
   // Capture only global software failures. Rust enforces the reporting opt-in,
   // fixed schema, redaction, queue bounds and authenticated upload boundary.
-  useEffect(() => installDiagnosticReporter(), []);
+  useEffect(() => uiTesting ? undefined : installDiagnosticReporter(), []);
 
   // 订阅登录结果事件，并查询已有登录态（重启后从后端会话恢复）。
   useEffect(() => {
+    if (uiTesting) return;
     let unreg: (() => void) | undefined;
     authService
       .onLoginResult((success, user, error) => {
@@ -425,7 +412,7 @@ const AppContent: React.FC = () => {
                 {navigation.map((group) => (
                   <div className="workspace-group" key={group.label}>
                     <h2>{group.label}</h2>
-                    {group.pages.map(([key, icon]) => (
+                    {group.pages.filter(([key]) => !uiTesting || key !== 'serial').map(([key, icon]) => (
                       <button
                         key={key}
                         aria-current={key === page ? 'page' : undefined}
@@ -454,13 +441,13 @@ const AppContent: React.FC = () => {
                 ))}
               </nav>
               <footer className="studio-rail-footer">
-                <OnlinePorts key={stationRevision} />
+                {!uiTesting && <OnlinePorts key={stationRevision} />}
                 <small className="studio-version">LYNX Imager · v{version}</small>
               </footer>
             </aside>
             {/* Keep the wizard mounted so workspace navigation preserves its current step and task. */}
             <div className="imager-screen" hidden={!wizardVisible}>
-              <ImagerPage
+              {!uiTesting && <ImagerPage
                 key={launch.id}
                 initialPlatform={launch.platform}
                 onSwitchPlatform={() => setLaunch(({ id }) => ({ platform: null, id: id + 1 }))}
@@ -473,7 +460,7 @@ const AppContent: React.FC = () => {
                 onOpenQuick={() => setQuick(true)}
                 onOpenPorts={() => setPage('ports')}
                 onOpenRecords={openRecords}
-              />
+              />}
             </div>
             {page === 'home' && (
               <FlashHome
@@ -506,10 +493,12 @@ const AppContent: React.FC = () => {
                 }}
               />
             )}
-            {page !== 'home' && !wizardVisible && (
+            {page === 'ab1' && <Ab1Page />}
+            {page !== 'home' && page !== 'ab1' && !wizardVisible && (
               <StationPanel
                 key={page + stationRevision}
                 mode={page === 'single' ? 'quick' : page}
+                onOpenMcp={openMcp}
                 onOpenPorts={() => setPage('ports')}
                 onOpenWizard={openWizard}
                 onOpenRecords={openRecords}
@@ -602,11 +591,14 @@ const FALLBACK_INITIAL_SETTINGS: InitialSettings = {
  * indefinite blank window.
  */
 const App: React.FC = () => {
-  const [initialSettings, setInitialSettings] = useState<InitialSettings | null>(null);
+  const [initialSettings, setInitialSettings] = useState<InitialSettings | null>(
+    uiTesting ? FALLBACK_INITIAL_SETTINGS : null
+  );
   const [startupDelayed, setStartupDelayed] = useState(false);
   const settingsRequest = useRef<Promise<[AppSettings, boolean]> | null>(null);
 
   useEffect(() => {
+    if (uiTesting) return;
     let active = true;
     const fallbackTimer = window.setTimeout(() => {
       if (active) setStartupDelayed(true);
@@ -698,6 +690,10 @@ const App: React.FC = () => {
  */
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
-    <App />
+    {'__LYNX_AB1_TASK__' in window ? (
+      <ThemeProvider initialMode="light" initialThemeIdDark="lynx-dark" initialThemeIdLight="lynx-light">
+        <Ab1TaskWindow />
+      </ThemeProvider>
+    ) : <App />}
   </React.StrictMode>
 );

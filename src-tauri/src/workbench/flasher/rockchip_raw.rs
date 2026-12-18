@@ -230,6 +230,11 @@ pub(super) fn prepare(
     };
     prepared.bytes = result.0;
     prepared.image_sha256 = result.1;
+    // This engineering image omits the existing A1DATA partition. Even a renamed
+    // or recompressed copy must never enter the erase-and-replace path.
+    if prepared.image_sha256 == "f887c1e7be3db9dd4b5d5925bb0b586d2c77664436f3132aeadc037db4d63dc2" {
+        return Err(err("A1 联调镜像不能整盘写入，请使用 RK3576 的「A1 分区升级」"));
+    }
     prepared.source_sha256 = hex::encode(input.hash.finalize());
     if prepared.bytes < 1024 || prepared.bytes % 512 != 0 {
         return Err(err("raw image must be sector aligned"));

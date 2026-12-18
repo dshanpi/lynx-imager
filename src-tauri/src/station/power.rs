@@ -4,6 +4,8 @@ use rmcp::schemars;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+pub(crate) mod meter;
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PowerBinding {
@@ -11,7 +13,14 @@ pub struct PowerBinding {
     gpio: u8,
     active_high: bool,
     #[serde(default)]
-    agent_control: bool,
+    pub(super) agent_control: bool,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReadOnlyChange {
+    expected: bool,
+    enabled: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, schemars::JsonSchema)]
@@ -53,6 +62,7 @@ fn port_for_change<'a>(s: &'a Inner, name: &str) -> Result<&'a Port, String> {
     Ok(port)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn save_binding(
     s: &mut Inner,
     name: &str,
@@ -61,10 +71,14 @@ pub(super) fn save_binding(
     expected: Option<&PowerBinding>,
     binding: Option<PowerBinding>,
     devices: &[Value],
+    read_only: ReadOnlyChange,
 ) -> Result<(), String> {
     let port = port_for_change(s, name)?;
     let board = port.target_board(target)?;
-    if port.physical != physical || board.power.as_ref() != expected {
+    if port.physical != physical
+        || board.power.as_ref() != expected
+        || board.agent_power_read_only != read_only.expected
+    {
         return Err("端口绑定已变化，请重新打开电源设置".into());
     }
     if let Some(b) = &binding {
@@ -86,12 +100,10 @@ pub(super) fn save_binding(
         }
     }
     let mut config = s.config.clone();
-    config
-        .ports
-        .get_mut(name)
-        .unwrap()
-        .board_mut(&board.id)?
-        .power = binding;
+    let saved = config.ports.get_mut(name).unwrap().board_mut(&board.id)?;
+    saved.agent_power_read_only =
+        read_only.enabled && binding.as_ref().is_some_and(|b| !b.agent_control);
+    saved.power = binding;
     s.save(config)
 }
 
@@ -137,6 +149,7 @@ pub async fn station_bind_power(
     target: Option<debug_boards::BoardTarget>,
     expected: Option<PowerBinding>,
     binding: Option<PowerBinding>,
+    read_only: Option<ReadOnlyChange>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _activity = state(&app).2.lock().map_err(err)?;
@@ -159,6 +172,7 @@ pub async fn station_bind_power(
             expected.as_ref(),
             binding,
             &devices,
+            read_only.unwrap_or_default(),
         )
     })
     .await
@@ -330,16 +344,56 @@ mod tests {
             active_high: true,
             agent_control: false,
         };
-        assert!(save_binding(&mut s, "A", "other", None, None, Some(b.clone()), &devices).is_err());
-        save_binding(&mut s, "A", "usb-a", None, None, Some(b.clone()), &devices).unwrap();
+        assert!(save_binding(
+            &mut s,
+            "A",
+            "other",
+            None,
+            None,
+            Some(b.clone()),
+            &devices,
+            Default::default()
+        )
+        .is_err());
+        save_binding(
+            &mut s,
+            "A",
+            "usb-a",
+            None,
+            None,
+            Some(b.clone()),
+            &devices,
+            Default::default(),
+        )
+        .unwrap();
         assert!(authorized(&s, "A", None, false).is_ok());
         assert!(authorized(&s, "A", None, true).is_err());
-        assert!(save_binding(&mut s, "B", "usb-a", None, None, Some(b.clone()), &devices).is_err());
+        assert!(save_binding(
+            &mut s,
+            "B",
+            "usb-a",
+            None,
+            None,
+            Some(b.clone()),
+            &devices,
+            Default::default()
+        )
+        .is_err());
         let other = PowerBinding {
             gpio: 5,
             ..b.clone()
         };
-        save_binding(&mut s, "B", "usb-a", None, None, Some(other), &devices).unwrap();
+        save_binding(
+            &mut s,
+            "B",
+            "usb-a",
+            None,
+            None,
+            Some(other),
+            &devices,
+            Default::default(),
+        )
+        .unwrap();
         let granted = PowerBinding {
             agent_control: true,
             ..b.clone()
@@ -352,6 +406,7 @@ mod tests {
             Some(&b),
             Some(granted.clone()),
             &[],
+            Default::default(),
         )
         .unwrap();
         drop(s);
@@ -384,8 +439,28 @@ mod tests {
         s.busy.clear();
         s.config.ports.get_mut("A").unwrap().enabled = false;
         assert!(authorized(&s, "A", None, true).is_err());
-        assert!(save_binding(&mut s, "A", "usb-a", None, Some(&b), None, &[]).is_err());
-        save_binding(&mut s, "A", "usb-a", None, Some(&granted), None, &[]).unwrap();
+        assert!(save_binding(
+            &mut s,
+            "A",
+            "usb-a",
+            None,
+            Some(&b),
+            None,
+            &[],
+            Default::default()
+        )
+        .is_err());
+        save_binding(
+            &mut s,
+            "A",
+            "usb-a",
+            None,
+            Some(&granted),
+            None,
+            &[],
+            Default::default(),
+        )
+        .unwrap();
         assert!(
             s.config.ports["A"].agent_flash
                 && s.config.ports["A"]

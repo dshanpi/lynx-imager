@@ -21,6 +21,14 @@ const handlerSource = readFileSync('src-tauri/src/invoke_handler.rs', 'utf8');
 const registeredCommands = [
   ...handlerSource.matchAll(/crate::(?:[A-Za-z0-9_]+::)*([A-Za-z0-9_]+),/g),
 ].map((match) => match[1]);
+// The feature-gated harness has its own handler. Verify its private commands
+// against that handler without registering them in the production desktop.
+const harness = readFileSync('src-tauri/src/station/ui_test.rs', 'utf8');
+const privateRegistry = harness.match(/tauri::generate_handler!\[([\s\S]*?)\]/)?.[1] ?? '';
+if (registeredCommands.some((name) => name.startsWith('ui_test_'))) {
+  fail('Test-only commands leaked into the production handler');
+}
+registeredCommands.push(...[...privateRegistry.matchAll(/^\s*(ui_test_\w+),/gm)].map(m => m[1]));
 if (!registeredCommands.includes('hardware_safety_status')) {
   fail('The central hardware safety command is not registered');
 }

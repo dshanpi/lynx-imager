@@ -703,6 +703,7 @@ mod tests {
                     enabled: true,
                     agent_flash: true,
                     agent_bind: false,
+                    agent_serial: false,
                 },
             );
         }
@@ -753,7 +754,7 @@ mod tests {
         s.config.recipes.insert(rk.name.clone(), rk);
         let setup = || PortSetup {
             name: "A".into(), recipe: "T113".into(), binding: "A".into(), enabled: false,
-            agent_flash: false, agent_bind: false, create_only: false,
+            agent_flash: false, agent_bind: false, agent_serial: None, create_only: false,
             additional_recipes: BTreeSet::from(["T113 Rescue".into(), "RK3576".into()]),
         };
         assert!(save_port(&mut s, setup(), "A".into()).is_err());

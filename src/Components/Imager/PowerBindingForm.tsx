@@ -5,6 +5,7 @@ import { invokeCommand } from '../../Platform/IPC';
 import type { BoardTarget, DebugBoard, StationPowerBinding } from '../../Platform/IPC/contracts/Station';
 import { formatErrorMessage } from '../../Utils';
 import type { PanelProps } from './StationPanel';
+import { PowerDetails, type PowerReading } from './PowerMeter';
 
 const controllerName = 'DshanPI USBToolBox V1';
 
@@ -21,6 +22,8 @@ export function PowerBindingForm({
   busy,
   run,
   sendingPower,
+  reading,
+  enableMeter,
   onPower,
   onClose,
 }: PanelProps & {
@@ -29,6 +32,8 @@ export function PowerBindingForm({
   product: string;
   context: string;
   sendingPower: boolean;
+  reading: PowerReading;
+  enableMeter: () => void;
   onPower: (name: string, target: BoardTarget, context: string, binding: StationPowerBinding, action: 'on' | 'off') => Promise<boolean>;
   onClose: () => void;
 }) {
@@ -40,6 +45,7 @@ export function PowerBindingForm({
   const [gpio, setGpio] = useState<number | ''>(saved?.gpio ?? '');
   const [activeHigh, setActiveHigh] = useState(saved?.activeHigh ?? true);
   const [grant, setGrant] = useState(saved?.agentControl ?? true);
+  const [readOnly, setReadOnly] = useState(!!board.agentPowerReadOnly);
   const [scanned, setScanned] = useState(false);
   const [controllers, setControllers] = useState<Awaited<ReturnType<typeof scan>>>([]);
   const [loading, setLoading] = useState(false);
@@ -70,7 +76,8 @@ export function PowerBindingForm({
   }
   const present = controllers.some((r) => r.controllerId === controller);
   const sameChannel = saved?.controllerId === controller && saved?.gpio === gpio;
-  const dirty = !sameChannel || saved?.activeHigh !== activeHigh || saved?.agentControl !== grant;
+  const dirty = !sameChannel || saved?.activeHigh !== activeHigh || saved?.agentControl !== grant ||
+    !!board.agentPowerReadOnly !== readOnly;
   const canSwitchPower = port.enabled && !dirty && (!scanned || present) && !loading && !sendingPower;
   const taken = (pin: number) =>
     Object.values(data.ports).some((port) => Object.values(port.boards ?? {}).some((boards) =>
@@ -86,6 +93,7 @@ export function PowerBindingForm({
           target,
           physical: port.physical ?? '',
           expected: saved,
+          readOnly: { expected: !!board.agentPowerReadOnly, enabled: !unbind && !grant && readOnly },
           binding:
             unbind || gpio === ''
               ? null
@@ -109,6 +117,9 @@ export function PowerBindingForm({
   }
   return (
     <fieldset className="port-power-form" disabled={busy} aria-label={stationPortLabel(name) + ' 的电源绑定'}>
+      {saved && sameChannel && port.enabled && (!scanned || present) && (
+        <PowerDetails reading={reading} enable={enableMeter} />
+      )}
       <div className="port-power-fields">
         <div className="port-power-controller">
           <label htmlFor={fieldId}>电源控制器</label>
@@ -187,16 +198,26 @@ export function PowerBindingForm({
           {error}
         </p>
       )}
-      <label className="port-power-grant">
+      <label className="port-power-grant" title="允许 Agent 读取电源数据并控制上电、断电">
         <input
           className="mcp-switch"
           type="checkbox"
           role="switch"
           checked={grant}
-          onChange={(e) => setGrant(e.target.checked)}
+          onChange={(e) => {
+            setGrant(e.target.checked);
+            setReadOnly(false);
+          }}
         />
         允许 Agent 控制此板电源
       </label>
+      {!grant && (
+        <label className="port-power-grant" title="允许 Agent 读取电流、电压和功率，禁止切换电源">
+          <input className="mcp-switch" type="checkbox" role="switch" checked={readOnly}
+            onChange={(e) => setReadOnly(e.target.checked)} />
+          允许 Agent 仅读取电源数据
+        </label>
+      )}
       {saved && (
         <div className="port-power-manual" role="group" aria-label="手动供电">
           <span>手动供电</span>

@@ -42,19 +42,64 @@ test('local station supports authenticated discovery and job queries', {
     await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
     const reply = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     assert.deepEqual(reply.result.tools.map((t) => t.name).sort(), [
-      'lynx_bind', 'lynx_boot_mode_guide', 'lynx_detect', 'lynx_flash', 'lynx_job', 'lynx_ports', 'lynx_power',
+      'lynx_backup', 'lynx_bind', 'lynx_bind_serial', 'lynx_boot_mode_guide', 'lynx_detect', 'lynx_flash', 'lynx_inspect',
+      'lynx_job', 'lynx_partition_cancel', 'lynx_plan', 'lynx_ports', 'lynx_power', 'lynx_power_read', 'lynx_restore', 'lynx_serial_ports',
+      'lynx_serial_read', 'lynx_serial_sessions', 'lynx_serial_write', 'lynx_verify', 'lynx_write',
     ]);
     const guide = reply.result.tools.find((tool) => tool.name === 'lynx_boot_mode_guide');
+    const meter = reply.result.tools.find((tool) => tool.name === 'lynx_power_read');
+    assert.equal(meter.annotations.readOnlyHint, true);
+    assert.equal(meter.annotations.destructiveHint, false);
+    assert.equal(meter.inputSchema.additionalProperties, false);
+    assert.deepEqual(Object.keys(meter.inputSchema.properties).sort(), ['board', 'port', 'product']);
     assert.equal(guide.annotations.readOnlyHint, true);
     assert.equal(guide.annotations.destructiveHint, false);
     const call = (id, name, args) => post({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
     const ports = await call(3, 'lynx_ports', {});
     const listing = JSON.parse(ports.result.content[0].text).ports;
+    const shared = await call(13, 'lynx_serial_sessions', {});
+    const sessions = JSON.parse(shared.result.content[0].text).sessions;
+    assert.ok(Array.isArray(sessions));
+    for (const session of sessions) {
+      assert.ok(session.port && session.sessionId && session.baudRate);
+      assert.ok(['read', 'readWrite'].includes(session.access));
+      assert.ok(!Object.hasOwn(session, 'text'));
+    }
+    for (const name of ['lynx_write', 'lynx_restore']) {
+      const tool = reply.result.tools.find((t) => t.name === name);
+      assert.equal(tool.annotations.destructiveHint, true);
+      assert.equal(tool.inputSchema.additionalProperties, false);
+    }
+    const invalidCalls = [
+      ['lynx_power_read', { port: randomUUID(), product: randomUUID(), board: randomUUID() }],
+      ['lynx_power_read', { port: randomUUID(), action: 'off', gpio: 4 }],
+      ['lynx_serial_ports', { port: randomUUID(), product: randomUUID(), board: randomUUID() }],
+      ['lynx_bind_serial', { target: {}, serial: 'COM0', agentSerial: true }],
+      ['lynx_serial_read', { port: randomUUID(), sessionId: randomUUID() }],
+      ['lynx_serial_write', { port: randomUUID(), sessionId: randomUUID(), access: 'readWrite' }],
+      ['lynx_inspect', { port: randomUUID(), product: randomUUID(), storage: 'emmc-user' }],
+      ['lynx_plan', { session_id: randomUUID(), image: 'x.img', partitions: ['p3'] }],
+      ['lynx_backup', { plan_id: randomUUID(), output: '/tmp' }],
+      ['lynx_write', { plan_id: randomUUID(), plan_sha256: '', backup_id: randomUUID(), acknowledged: true }],
+      ['lynx_restore', { session_id: randomUUID(), backup_id: randomUUID(), lba: 0 }],
+      ['lynx_verify', { job_id: 'a1-../bad' }],
+      ['lynx_job', { job_id: 'a1-../bad' }],
+      ['lynx_partition_cancel', { id: randomUUID() }],
+    ];
+    for (const [i, [name, args]] of invalidCalls.entries()) {
+      const rejected = await call(i + 20, name, args);
+      assert.ok(rejected.result?.isError || rejected.error, name);
+    }
     assert.ok(listing);
     for (const port of Object.values(listing)) {
       assert.ok(Object.hasOwn(port, 'model') && Object.hasOwn(port, 'serial'));
       assert.equal(typeof port.physical, 'string');
+      assert.equal(typeof port.agentSerial, 'boolean');
       assert.ok(Object.hasOwn(port, 'power'));
+      for (const board of Object.values(port.boards).flat()) {
+        assert.equal(typeof board.agentPowerRead, 'boolean');
+        if (board.power?.agentControl) assert.equal(board.agentPowerRead, true);
+      }
       if (port.serial !== null) {
         assert.ok(port.serial.port);
         assert.ok(['online', 'offline', 'unknown'].includes(port.serial.status));

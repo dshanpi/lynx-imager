@@ -7,6 +7,8 @@ import { formatErrorMessage } from '../../Utils';
 import { copyVerifiedText } from './imagerAIControls';
 import { defaultMcpPort, mcpConnectionText, mcpPortNumber, mcpPortText } from './mcpConnection';
 import { McpTokenField } from './McpTokenField';
+import { McpPartitionTask } from './McpPartitionTask';
+import { uiTesting, useTestMcp } from './uiTest';
 import { jobLabel, jobPercent, type useStationActivity } from './useStationActivity';
 import './McpService.css';
 
@@ -108,7 +110,16 @@ function AgentConnection({
             用 <code>lynx_ports</code> 查配置，再用 <code>lynx_detect</code> 按 product 列出在线设备。
             选定一台后，把 product 和该设备的 target 交给 <code>lynx_flash</code>。用 <code>lynx_job</code> 查询进度。
         </p>
-        <p><code>lynx_ports</code> 会按配置列出每块板的串口和电源。用 <code>lynx_power</code> 指定 port、product 和 board，可操作已授权板子的电源。</p>
+        <p>RK3576 A1 保数据升级请依次调用 <code>lynx_inspect</code>、<code>lynx_plan</code>、<code>lynx_backup</code>、<code>lynx_write</code>。写入或恢复需在本页确认。用 <code>lynx_verify</code> 查看读回结果。</p>
+        {!uiTesting && (
+          <p>开启「电源控制」后，<code>lynx_power_read</code> 可读取已授权板子的电流、电压和功率。用 <code>lynx_ports</code> 查找 port、product 和 board 可指定一块板。仅授权读取时，<code>lynx_power</code> 无法切换电源。</p>
+        )}
+        {!uiTesting && (
+          <p>在端口管理中开启「允许 Agent 修改串口」后，先用 <code>lynx_serial_ports</code> 核对调试板和串口，再用 <code>lynx_bind_serial</code> 保存绑定。</p>
+        )}
+        {!uiTesting && (
+          <p>在「串口管理」打开并共享串口。用 <code>lynx_serial_sessions</code> 查看共享会话，<code>lynx_serial_read</code> 读取输出。选择「可收发」后，Agent 还可用 <code>lynx_serial_write</code> 发送命令。</p>
+        )}
         <p>
           开发板还没进入下载模式时，调用 <code>lynx_boot_mode_guide</code>{' '}
           查询对应芯片的串口和按键步骤。
@@ -169,12 +180,13 @@ export function McpService({
     setPendingState(enable ? '正在启动…' : '正在停止…');
     onPortChange(portText);
     try {
-      await run(() => invokeCommand('station_mcp', { enable, port: portNumber }));
+      await run(() => invokeCommand('station_mcp', { enable, port: uiTesting && enable ? 0 : portNumber }));
     } finally {
       setPendingState('');
     }
   }
 
+  useTestMcp(data, busy || !!pendingState, readError, actionError, setServiceEnabled);
   return (
     <section className="station-panel mcp-service" aria-labelledby="mcp-service-title">
       <header className="station-heading">
@@ -197,6 +209,7 @@ export function McpService({
           />
         </label>
       </header>
+      {endpoint && <McpPartitionTask />}
       <div className="mcp-dashboard">
         <section className="mcp-card mcp-listener" aria-labelledby="mcp-listener-title">
           <header className="mcp-card-head">

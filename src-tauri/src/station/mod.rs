@@ -8,8 +8,17 @@ pub(crate) mod online;
 pub(crate) mod power;
 mod recipe_profiles;
 pub(crate) mod serial_binding;
+mod serial_mcp;
 pub(crate) mod single;
 mod topology;
+#[cfg(all(windows, feature = "a1-ui-test"))]
+pub(crate) mod ui_test;
+
+#[cfg(windows)]
+pub(crate) fn rk3576_location(key: &str) -> Result<String, String> {
+    topology::Resolver::new()?.resolve(key, 0x2207, 0x350e)
+        .ok_or_else(|| format!("无法唯一匹配 RK3576 物理端口 USB {key}"))
+}
 
 use crate::workbench::{storage, types::DeviceConfig, WorkbenchState};
 use rusqlite::{params, Connection};
@@ -64,6 +73,8 @@ pub struct Port {
     enabled: bool,
     agent_flash: bool,
     agent_bind: bool,
+    #[serde(default)]
+    agent_serial: bool,
 }
 impl Port {
     fn recorded_binding(&self, recipe: &str) -> Option<&String> {
@@ -332,7 +343,7 @@ pub fn station_state(app: AppHandle) -> Result<Value, String> {
     Ok(
         json!({"recipes":s.config.recipes,"ports":s.config.ports,"reservedPorts":reserved_ports,"lastProduct":s.config.last_product,"batchCapacity":batch::capacity(&s.config),"busy":s.busy,"batch":s.batch,
             "endpoint":s.server.as_ref().map(mcp::Server::endpoint),
-            "token":s.server.as_ref().map(|server| &server.token),
+            "token":s.server.as_ref().filter(|_| !cfg!(all(windows, feature = "a1-ui-test"))).map(|server| &server.token),
             "deviceFlashGrants":s.config.device_flash_grants,"powerControlEnabled":s.config.power_control_enabled,
             "mcpStartupPort":s.config.mcp_startup_port,
             "mcpStartupError":s.mcp_startup_error,
@@ -527,6 +538,8 @@ pub struct PortSetup {
     agent_flash: bool,
     agent_bind: bool,
     #[serde(default)]
+    agent_serial: Option<bool>,
+    #[serde(default)]
     additional_recipes: BTreeSet<String>,
     #[serde(default)]
     create_only: bool,
@@ -556,7 +569,7 @@ pub async fn station_port(app: AppHandle, setup: PortSetup) -> Result<(), String
 
 fn save_port(s: &mut Inner, setup: PortSetup, physical: String) -> Result<(), String> {
     let PortSetup {
-        name, recipe, binding, enabled, agent_flash, agent_bind, additional_recipes, create_only,
+        name, recipe, binding, enabled, agent_flash, agent_bind, agent_serial, additional_recipes, create_only,
     } = setup;
     if s.device_targets.iter().any(|(key, path)| key == &binding || path == &physical) {
         return Err("请等待设备烧录结束".into());
@@ -607,6 +620,9 @@ fn save_port(s: &mut Inner, setup: PortSetup, physical: String) -> Result<(), St
     port.enabled = enabled;
     port.agent_flash = agent_flash;
     port.agent_bind = agent_bind;
+    if let Some(granted) = agent_serial {
+        port.agent_serial = granted;
+    }
     single::associate_pending(&mut c);
     s.save(c)
 }

@@ -27,6 +27,10 @@ fn build_font_atlas(
 }
 
 fn main() {
+    let pins = "resources/runtime/windows-x86_64/ab1/runtime.sha256";
+    println!("cargo:rerun-if-changed={pins}");
+    fs::write(PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("ab1.sha256"),
+              fs::read(pins).unwrap_or_default()).expect("pin AB1 runtime");
     println!("cargo:rerun-if-env-changed=LYNX_PACKAGE_SIGNING_PUBLIC_KEY");
     println!("cargo:rerun-if-env-changed=LYNX_LEARN_TRUSTED_KEYS_JSON");
     println!("cargo:rerun-if-changed=../res/font/SourceHanSansSC-Normal-Min.ttf");

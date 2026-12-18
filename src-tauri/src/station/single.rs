@@ -895,6 +895,7 @@ mod tests {
                 enabled: true,
                 agent_flash: true,
                 agent_bind: true,
+                agent_serial: None,
                 create_only: false,
                 additional_recipes: Default::default(),
             },

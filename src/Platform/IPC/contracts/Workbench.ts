@@ -1,6 +1,104 @@
 import type { StationCommands } from './Station';
 import type { IpcCommandSpec, IpcEventSpec } from '../Types';
 
+export type A1Selection = 'both' | 'p1' | 'p2';
+export type Ab1Action = 'start' | 'pair' | 'package' | 'grant' | 'status' | 'preview' | 'apply';
+export interface Ab1Status {
+  current: 'A' | 'B'; confirmed: 'A' | 'B'; standby: 'A' | 'B'; pending: 'A' | 'B' | null;
+  serial: string; health: string; data_ready: boolean; blocked_by?: string;
+}
+export interface Ab1Report {
+  state: 'status' | 'preview' | 'submitted' | 'unknown' | 'failed';
+  status?: Ab1Status; expected?: { version: string; sha256: string; size: number };
+  root?: string; target?: 'A' | 'B'; error?: string; result_error?: string;
+}
+export interface Ab1View {
+  paired: boolean; hasGrant: boolean; package?: string;
+  submitted: boolean; automatic: boolean; report?: Ab1Report;
+}
+export interface A1McpTask {
+  transport?: string;
+  confirmation_text?: string;
+  authorization?: { can_remember: boolean; reason: string; key_spki_sha256?: string };
+  pairing?: { serial_port: string; cid_sha256: string; mbr_sha256: string };
+  backup_id?: string;
+  job_id: string;
+  key: string;
+  target: { port: string; product: string; physical: string };
+  status: string;
+  stage: string;
+  operation?: string;
+  done_bytes?: number;
+  total_bytes?: number;
+  error?: string;
+  confirmation_sha256?: string;
+  expires_at?: number;
+  ranges?: { write: { name: string }[]; protect: { name: string }[] };
+  backup_path?: string;
+  source_sha256?: string;
+  image?: string;
+}
+export type A1Export = { path: string; partition: number; bytes: number; sha256: string };
+export type A1Action =
+  | { action: 'backup' }
+  | { action: 'update'; path: string; selection: A1Selection }
+  | { action: 'restore'; id: string };
+export interface A1Record {
+  path: string;
+  backup: {
+    id: string;
+    key: string;
+    identity: string;
+    sectors: number;
+    created: number;
+    hashes: Record<string, string>;
+  };
+  journal: {
+    status: 'BACKED_UP' | 'NEEDS_RECOVERY' | 'UPDATED' | 'RESTORED';
+    stage: string;
+    next_lba: number;
+    touched: string[];
+    verified: Record<string, string>;
+  };
+}
+export interface A1Inspection {
+  read_only: boolean;
+  transport: string;
+  export_allowed: boolean;
+  token: string;
+  identity: string;
+  directory: string;
+  records: A1Record[];
+  table: {
+    scheme: 'MBR' | 'GPT';
+    sectors: number;
+    sector_bytes: number;
+    mbr_sha256: string;
+    compatible: boolean;
+    reason: string;
+    partitions: Array<{
+      index: number;
+      start: number;
+      end: number;
+      kind: string;
+      name: string;
+      fs: string;
+      uuid: string;
+    }>;
+  };
+}
+export interface A1Preview {
+  token: string;
+  digest: string;
+  plan: {
+    record: A1Record;
+    restore: boolean;
+    selection: A1Selection | null;
+    source_sha256: string;
+    expected: Record<string, string>;
+  };
+}
+
 export interface FirmwareApplication {
   id: string;
   name: string;
@@ -689,6 +787,24 @@ export interface WorkbenchCommandMap extends StationCommands {
   >;
   imager_emmc_erase: IpcCommandSpec<{ token: string }, number>;
   imager_emmc_cancel: IpcCommandSpec<{ token: string }>;
+  imager_ab1: IpcCommandSpec<{ action: Ab1Action }, Ab1View>;
+  imager_a1_inspect: IpcCommandSpec<{ key: string }, A1Inspection>;
+  imager_a1_export: IpcCommandSpec<{ token: string; partition: number }, A1Export>;
+  imager_a1_prepare: IpcCommandSpec<{ token: string; request: A1Action }, A1Preview>;
+  imager_a1_execute: IpcCommandSpec<
+    { token: string; digest: string; confirmation: string; acknowledged: boolean },
+    A1Record
+  >;
+  imager_a1_cancel: IpcCommandSpec<{ token: string }>;
+  imager_a1_mcp_task: IpcCommandSpec<undefined, A1McpTask | null>;
+  imager_a1_mcp_cancel: IpcCommandSpec<{ id: string }>;
+  imager_a1_mcp_decide: IpcCommandSpec<{
+    id: string;
+    digest: string;
+    confirmation: string;
+    acknowledged: boolean;
+    remember?: boolean;
+  }>;
   imager_inspect_vendor_image: IpcCommandSpec<
     { route: WorkbenchVendorRoute; path: string },
     WorkbenchVendorInspection
@@ -750,6 +866,8 @@ export interface NativeSkillSyncResult {
 export interface WorkbenchEventMap {
   'station-activity-changed': IpcEventSpec<null>;
   'imager-emmc-progress': IpcEventSpec<number>;
+  'imager-ab1-progress': IpcEventSpec<{ stage: string; status?: Ab1Status & { dataReady: boolean } }>;
+  'imager-a1-progress': IpcEventSpec<{ stage: string; done: number; total: number }>;
   'imager-card-progress': IpcEventSpec<{ phase: string; bytes: number; cardKey?: string }>;
   'workbench-task-event': IpcEventSpec<{
     taskId: string;

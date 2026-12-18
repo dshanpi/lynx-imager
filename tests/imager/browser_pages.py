@@ -232,11 +232,15 @@ def test_shared_flash_port(page, results):
     expect(ports).to_contain_text('烧录端口 9.1')
     expect(ports).to_contain_text('待绑定：RK3576')
     ports.get_by_role('button', name='管理 烧录端口 9.1').click()
+    serial_grant = page.get_by_role('checkbox', name=re.compile('允许 Agent 修改串口'))
+    expect(serial_grant).not_to_be_checked()
+    serial_grant.check()
     page.get_by_role('combobox', name='当前烧录配置', exact=True).select_option('RK3576')
     expect(page.get_by_role('combobox', name='检测到的烧录端口')).to_have_value('rk-key')
     page.get_by_role('checkbox', name='RK3576 恢复镜像', exact=True).check()
     page.get_by_role('button', name='保存更改').click()
     expect(ports).to_contain_text('已绑定 3 份')
+    expect(ports).to_contain_text('允许修改串口')
     current = ports.get_by_role('combobox', name='烧录端口 9.1 的当前烧录配置')
     expect(current).to_have_value('RK3576')
     current.select_option('RK3576 恢复镜像')
@@ -248,8 +252,17 @@ def test_shared_flash_port(page, results):
       const port = pageFixture.stationPorts['USB 端口 9.1'];
       return port.routes.F101 === 'f101-key' && port.routes.RK3576 === 'rk-key'
         && port.routes['RK3576 恢复镜像'] === 'rk-key' && !port.agentBind
+        && port.agentSerial && port.agentFlash
         && !pageFixture.deviceSubmission && !pageFixture.powerCommands;
     }""")
+    ports.get_by_role('button', name='管理 烧录端口 9.1').click()
+    expect(serial_grant).to_be_checked()
+    serial_grant.uncheck()
+    page.get_by_role('button', name='保存更改').click()
+    expect(ports).not_to_contain_text('允许修改串口')
+    page.wait_for_function("pageFixture.stationPorts['USB 端口 9.1'].agentSerial === false")
+    assert page.evaluate("pageFixture.stationPorts['USB 端口 9.1'].agentFlash === true")
+    results.append('Agent 修改串口默认关闭，授权、回显和撤销均保留烧录权限')
     nav.get_by_role('button', name='工作台概览').click()
     page.get_by_role('button', name='选择烧录设备', exact=True).click()
     expect(devices).to_contain_text('2 个型号')
@@ -633,6 +646,40 @@ def test_mcp_service(page, results):
     expect(port).to_be_disabled()
     expect(copy_connection).to_be_enabled()
     check_copy('http://127.0.0.1:18766/mcp')
+    page.evaluate("""() => {
+      pageFixture.partitionTask = {
+        job_id:'a1-test', operation:'write', status:'AWAITING_CONFIRMATION', key:'1:9.2',
+        expires_at: Math.floor(Date.now()/1000)+300, confirmation_sha256:'one-time',
+        target:{port:'烧录端口 9.2',product:'RK3576',physical:'1:9.2'},
+        ranges:{write:[{name:'p2'},{name:'p1'}],protect:[{name:'boot'},{name:'gap'},{name:'p3'}]},
+        backup_path:'C:/qa/a1',source_sha256:'1'.repeat(64),image:'C:/qa/a1.img.gz'
+      };
+    }""")
+    panel = page.get_by_role('region', name='A1 分区任务')
+    confirm = panel.get_by_role('button', name='确认写入')
+    expect(panel).to_contain_text('p2 → p1')
+    expect(panel).to_contain_text('保留 引导区、间隙、p3')
+    expect(confirm).to_be_disabled()
+    panel.get_by_role('checkbox').check()
+    panel.get_by_role('textbox').fill('A1 1:9.3')
+    expect(confirm).to_be_disabled()
+    panel.get_by_role('textbox').fill('A1 1:9.2')
+    expect(confirm).to_be_enabled()
+    page.evaluate("pageFixture.pendingWrite = {...pageFixture.partitionTask}")
+    page.evaluate("Object.assign(pageFixture.partitionTask,{job_id:'a1-restore',operation:'restore'})")
+    expect(panel.get_by_role('button', name='确认恢复')).to_be_disabled()
+    expect(panel.get_by_role('checkbox')).not_to_be_checked()
+    panel.get_by_role('button', name='拒绝').click()
+    expect(panel).to_have_count(0)
+    assert page.evaluate("pageFixture.partitionRejection==='a1-restore' && !pageFixture.partitionApproval")
+    page.evaluate("pageFixture.partitionTask = pageFixture.pendingWrite")
+    panel.get_by_role('checkbox').check()
+    panel.get_by_role('textbox').fill('A1 1:9.2')
+    confirm.click()
+    expect(panel).to_have_count(0)
+    assert page.evaluate("pageFixture.partitionApproval") == {
+        'id': 'a1-test', 'digest': 'one-time', 'confirmation': 'A1 1:9.2', 'acknowledged': True}
+    results.append('MCP 分区确认绑定端口及单次任务，恢复需重新授权')
     help_panel = page.locator('.mcp-help')
     help_panel.locator('summary').click()
     page.evaluate("() => { pageFixture.lanPreferenceGate = new Promise(r => { pageFixture.finishLan = r }); }")
@@ -1511,6 +1558,62 @@ def test_rk_file_drops(page):
     page.evaluate('delete pageFixture.slowImage')
 
 
+def test_a1_partitions(page, results):
+    page.reload()
+    page.get_by_role('navigation', name='工作台导航').get_by_role('button', name='单台烧录').click()
+    page.locator('.maker-grid').get_by_role('button', name='瑞芯微').click()
+    page.locator('[data-model="RK3576"]').click()
+    page.locator('[data-medium="eMMC"]').click()
+    page.evaluate("pageFixture.attached=[{vendor:'rockchip',key:'1:2',pid:0x350e,loader:true}]")
+    dlg = page.get_by_role('dialog')
+
+    def button(label):
+        return dlg.get_by_role('button', name=label, exact=True)
+
+    page.evaluate("pageFixture.attached.push({vendor:'rockchip',key:'1:3',pid:0x350e,loader:false})")
+    page.locator('.a1-launch').click()
+    expect(dlg.locator('.emmc-port').filter(has_text='USB 1:2')).to_be_disabled()
+    page.evaluate('pageFixture.attached.pop()')
+    page.evaluate("pageFixture.a1ReadOnly=true;pageFixture.attached.find(d=>d.key==='1:2').loader=false")
+    button('重新检测').click()
+    dlg.locator('.emmc-port').filter(has_text='USB 1:2').click()
+    expect(dlg).to_contain_text('只读连接')
+    page.evaluate("pageFixture.nextFile='C:/qa/dshanpi-a1.img.gz'")
+    button('选择镜像').click()
+    button('备份并预览').click()
+    expect(dlg).to_contain_text('只读预览')
+    expect(dlg.locator('.a1-confirm')).to_have_count(0)
+    expect(button('确认写入')).to_have_count(0)
+    page.evaluate("pageFixture.a1ReadOnly=false;pageFixture.attached.find(d=>d.key==='1:2').loader=true")
+    button('重新检测').click()
+    dlg.locator('.emmc-port').filter(has_text='USB 1:2').click()
+    expect(dlg.locator('[data-write=true]')).to_have_count(2)
+    expect(dlg.locator('.a1-row').filter(has_text='A1DATA')).to_contain_text('保留')
+    dlg.get_by_text('单独备份分区到电脑').click()
+    button('备份 p3').click()
+    expect(dlg).to_contain_text('C:/qa/p3.bin')
+    expect(dlg).to_contain_text('没有写入设备')
+    button('重新检测').click()
+    dlg.locator('.emmc-port').filter(has_text='USB 1:2').click()
+    dlg.get_by_role('button',name='仅启动分区').click()
+    expect(dlg.locator('[data-write=true]')).to_have_count(1)
+    expect(dlg.locator('[data-write=true]')).to_contain_text('p1')
+    page.evaluate("pageFixture.nextFile='C:/qa/dshanpi-a1.img.gz'")
+    button('选择镜像').click()
+    button('备份并预览').click()
+    expect(button('确认写入')).to_be_disabled()
+    assert page.evaluate('pageFixture.a1Request.selection') == 'p1'
+    dlg.get_by_role('checkbox').check()
+    dlg.get_by_role('textbox').fill('A1 1:2')
+    expect(button('确认写入')).to_be_enabled()
+    button('取消').click()
+    expect(dlg).to_have_count(0)
+    assert 'imager_a1_execute' not in page.evaluate('pageFixture.calls')
+    assert 'imager_emmc_erase' not in page.evaluate('pageFixture.calls')
+    results.append('A1 分区多设备拦截、只读握手和预览、分区导出及写入确认隔离')
+    page.reload()
+
+
 def test_pages(page, results, capture):
     def tab(label):
         page.locator('.imager-app-tabs').get_by_role('button', name=label, exact=True).click()
@@ -2100,6 +2203,8 @@ if __name__=='__main__':
     cli.add_argument('--height',type=int,default=768)
     cli.add_argument('--platform',choices=['macos','windows'],default='macos')
     cli.add_argument('--theme-screens',action='store_true')
+    cli.add_argument('--a1-only', action='store_true', help='Run the offline A1 partition and MCP UI checks')
+    cli.add_argument('--serial-only', action='store_true', help='Run offline serial permissions and board binding UI checks')
     args=cli.parse_args()
     tests=Path(__file__).resolve().parent
     mocks=(tests.parents[1]/'node_modules/@tauri-apps/api/mocks.js').read_text(encoding='utf8').split('export {')[0]
@@ -2159,6 +2264,19 @@ if __name__=='__main__':
         try:
             page.goto(url)
             test_first_launch(page, report['checks'])
+            if args.serial_only:
+                test_shared_flash_port(page, report['checks'])
+                test_serial_binding(page, report['checks'])
+                test_multiple_debug_boards(page, report['checks'])
+                assert not report['pageErrors'], report['pageErrors']
+                report['passed'] = True
+                raise SystemExit(0)
+            if args.a1_only:
+                test_mcp_service(page, report['checks'])
+                test_a1_partitions(page, report['checks'])
+                assert not report['pageErrors'], report['pageErrors']
+                report['passed'] = True
+                raise SystemExit(0)
             test_settings_help(page, report['checks'])
             test_settings_maintenance(page, report['checks'])
             test_online_ports(page, report['checks'])
@@ -2169,6 +2287,7 @@ if __name__=='__main__':
             test_chip_wall(page, report['checks'])
             test_factory_batch(page, report['checks'])
             test_mcp_service(page, report['checks'])
+            test_a1_partitions(page, report['checks'])
             test_saved_platforms(page, report['checks'])
             test_saved_platform_scroll(page, report['checks'])
             page.reload()

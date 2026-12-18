@@ -7,7 +7,7 @@ use tauri::{command, AppHandle, Manager, State};
 
 use crate::serial::{
     spawn_read_thread, SerialAuditContext, SerialCapture, SerialCaptureChunk, SerialCaptureStatus,
-    SerialPortConfiguration, SerialPortHandle, SerialReadDelivery, SerialState,
+    SerialPortConfiguration, SerialPortHandle, SerialReadDelivery, SerialSink, SerialState,
 };
 
 /// Information about an available serial port.
@@ -112,7 +112,8 @@ pub fn list_ports_core() -> Vec<SerialPortInfo> {
     enumerate_ports().unwrap_or_default()
 }
 
-fn enumerate_ports() -> Result<Vec<SerialPortInfo>, String> {
+/// Callers must hold the hardware guard for the entire scan and any dependent change.
+pub(crate) fn enumerate_ports() -> Result<Vec<SerialPortInfo>, String> {
     match serialport::available_ports() {
         Ok(ports) => {
             log::debug!("serial_list_ports: found {} port(s)", ports.len());
@@ -451,6 +452,31 @@ pub fn serial_open_core(
     flow_control: String,
     audit_context: Option<SerialAuditContext>,
 ) -> Result<(), String> {
+    open_port(
+        state,
+        app,
+        port,
+        serial_configuration(baud_rate, data_bits, stop_bits, &parity, &flow_control),
+        audit_context,
+        false,
+    )
+}
+
+pub(super) fn open_port(
+    state: &SerialState,
+    app: AppHandle,
+    port: String,
+    configuration: SerialPortConfiguration,
+    audit_context: Option<SerialAuditContext>,
+    console: bool,
+) -> Result<(), String> {
+    let SerialPortConfiguration {
+        baud_rate,
+        data_bits,
+        stop_bits,
+        parity,
+        flow_control,
+    } = configuration.clone();
     if let Some(context) = audit_context.as_ref() {
         validate_audit_context(context)?;
     }
@@ -482,8 +508,6 @@ pub fn serial_open_core(
         flow_control
     );
 
-    let configuration =
-        serial_configuration(baud_rate, data_bits, stop_bits, &parity, &flow_control);
     let port_handle = serialport::new(&port, baud_rate)
         .data_bits(parse_data_bits(data_bits))
         .stop_bits(parse_stop_bits(stop_bits))
@@ -519,7 +543,13 @@ pub fn serial_open_core(
     let stop_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let disconnected = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let read_buffer = Arc::new(std::sync::Mutex::new(VecDeque::<u8>::new()));
-    let capture = SerialCapture::create(&app)?;
+    let sink = if console {
+        SerialSink::Console(Arc::new(std::sync::Mutex::new(
+            super::console::Stream::new(),
+        )))
+    } else {
+        SerialSink::Capture(SerialCapture::create(&app)?)
+    };
 
     let read_handle = spawn_read_thread(
         port_name.clone(),
@@ -530,7 +560,7 @@ pub fn serial_open_core(
             read_buffer: read_buffer.clone(),
             app_handle: app.clone(),
             audit_context: audit_context.clone(),
-            capture: capture.clone(),
+            sink: sink.clone(),
         },
     );
 
@@ -541,7 +571,7 @@ pub fn serial_open_core(
         stop_flag,
         disconnected,
         read_buffer,
-        capture,
+        sink,
         audit_app: Some(app.clone()),
         audit_context: audit_context.clone(),
     };
@@ -550,6 +580,9 @@ pub fn serial_open_core(
         .ports
         .lock()
         .map_err(|e| format!("Lock error: {}", e))?;
+    if ports.contains_key(&port_name) {
+        return Err(format!("PORT_BUSY:{port_name}"));
+    }
     ports.insert(port_name, handle);
     if let Some(context) = audit_context.as_ref() {
         publish_serial_connected(&app, context, &port, baud_rate);
@@ -573,10 +606,21 @@ pub fn serial_close(
 
 /// 与传输无关的核心实现（Tauri 命令与 HTTP 服务共用）。
 pub fn serial_close_core(state: &SerialState, port: &str) -> Result<(), String> {
+    close_port(state, port, None)
+}
+
+pub(super) fn close_port(
+    state: &SerialState,
+    port: &str,
+    session: Option<&str>,
+) -> Result<(), String> {
     let mut ports = state
         .ports
         .lock()
         .map_err(|e| format!("Lock error: {}", e))?;
+    if let Some(id) = session {
+        drop(super::console::local_session(ports.get(port), id)?);
+    }
     if let Some(mut handle) = ports.remove(port) {
         let audit = (!handle.disconnected.load(Ordering::Relaxed))
             .then(|| handle.audit_app.clone().zip(handle.audit_context.clone()))
@@ -675,6 +719,7 @@ fn serial_write_impl(
         .lock()
         .map_err(|e| format!("Lock error: {}", e))?;
     if let Some(handle) = ports.get(port) {
+        handle.sink.capture()?;
         let audit =
             audit_override.or_else(|| handle.audit_app.clone().zip(handle.audit_context.clone()));
         let mut port_guard = handle
@@ -868,7 +913,8 @@ pub fn serial_capture_status(
         .get(&port)
         .ok_or_else(|| format!("Port {port} is not open"))?;
     handle
-        .capture
+        .sink
+        .capture()?
         .status(&port, !handle.disconnected.load(Ordering::Relaxed))
 }
 
@@ -886,7 +932,7 @@ pub fn serial_capture_read(
         let handle = ports
             .get(&port)
             .ok_or_else(|| format!("Port {port} is not open"))?;
-        handle.capture.clone()
+        handle.sink.capture()?.clone()
     };
     if capture.session_id != session_id {
         return Err(format!(
@@ -910,7 +956,7 @@ pub fn serial_capture_export(
         let handle = ports
             .get(&port)
             .ok_or_else(|| format!("Port {port} is not open"))?;
-        handle.capture.clone()
+        handle.sink.capture()?.clone()
     };
     if capture.session_id != session_id {
         return Err(format!(

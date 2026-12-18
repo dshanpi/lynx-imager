@@ -145,7 +145,7 @@ mockIPC(
         if (args.scope === 'all') qa.stationRecipes = {};
         return;
       case 'station_port': {
-        const { name, recipe, binding, enabled, agentFlash, agentBind, createOnly, additionalRecipes = [] } = args.setup;
+        const { name, recipe, binding, enabled, agentFlash, agentBind, agentSerial, createOnly, additionalRecipes = [] } = args.setup;
         if (qa.stationBusy.includes(name) || qa.stationReserved.includes(name)) throw Error('端口正在使用');
         const existing = qa.stationPorts[name];
         if (createOnly && existing) throw Error('已有同名 USB 口');
@@ -155,7 +155,7 @@ mockIPC(
         if (existing?.physical && existing.physical !== physical) throw Error('请选择原来的 USB 口');
         qa.stationPorts[name] = {
           ...existing, physical, selected: recipe, routes: { ...existing?.routes, [recipe]: binding },
-          enabled, agentFlash, agentBind,
+          enabled, agentFlash, agentBind, agentSerial,
         };
         if (qa.stationPorts[name].observedRoutes) delete qa.stationPorts[name].observedRoutes[recipe];
         for (const extra of additionalRecipes) {
@@ -196,9 +196,12 @@ mockIPC(
         if (!qa.powerControlEnabled) throw Error('电源控制已关闭');
         qa.powerScans = (qa.powerScans ?? 0) + 1;
         return qa.powerDevices ?? [];
-      case 'station_bind_power':
-        qa.stationPorts[args.name].boards[args.target.product].find(b => b.id === args.target.board).power = args.binding;
+      case 'station_bind_power': {
+        const board = qa.stationPorts[args.name].boards[args.target.product].find(b => b.id === args.target.board);
+        board.power = args.binding;
+        board.agentPowerReadOnly = args.readOnly?.enabled ?? false;
         return;
+      }
       case 'station_power':
         (qa.powerCommands ??= []).push({name:args.name,target:args.target,action:args.action,expected:args.expected});
         if (qa.powerCommandGate) await qa.powerCommandGate;
@@ -278,6 +281,43 @@ mockIPC(
         return '已确认全志 FEL 设备正在使用 usbUDisc 驱动。';
       case 'imager_usb_targets':
         return qa.attached || [];
+      case 'imager_a1_mcp_task':
+        return qa.partitionTask ?? null;
+      case 'imager_a1_mcp_decide':
+        qa.partitionApproval = args;
+        qa.partitionTask = null;
+        return;
+      case 'imager_a1_mcp_cancel':
+        qa.partitionRejection = args.id;
+        qa.partitionTask = null;
+        return;
+      case 'imager_a1_inspect':
+        return {
+          read_only: !!qa.a1ReadOnly, transport: qa.a1ReadOnly ? 'windows-rockusb' : 'libusb', export_allowed: true,
+          token: 'qa-a1-inspect', identity: 'disk-fingerprint', directory: 'C:/qa/a1-partition-backups', records: [],
+          table: {
+            scheme: 'MBR', sectors: 122142720, sector_bytes: 512, mbr_sha256: '0'.repeat(64), compatible: true,
+            partitions: [
+              {index:1, start:65536, end:196608, name:'kernel', fs:'ext4'},
+              {index:2, start:262144, end:4456448, name:'', fs:'SquashFS'},
+              {index:3, start:4456448, end:122142720, name:'A1DATA', fs:'ext4'},
+            ],
+          },
+        };
+      case 'imager_a1_export':
+        if (args.partition !== 3 || args.token !== 'qa-a1-inspect') throw Error('unexpected partition');
+        return {path:'C:/qa/p3.bin',partition:3,bytes:117686272*512,sha256:'a'.repeat(64)};
+      case 'imager_a1_prepare': {
+        if (args.token !== 'qa-a1-inspect') throw Error('invalid A1 session');
+        qa.a1Request = args.request;
+        const record = {path:'C:/qa/a1-partition-backups/1234', backup:{hashes:{p1:'1'.repeat(64),p2:'2'.repeat(64)}},
+          journal:{status:'BACKED_UP',verified:{}}};
+        return {token:'qa-a1-preview',digest:'qa-digest',plan:{record,selection:args.request.selection,expected:{},restore:false}};
+      }
+      case 'imager_a1_cancel':
+        return;
+      case 'imager_a1_execute':
+        throw Error('Offline UI tests must not execute a flash');
       case 'imager_board_loader':
         return 'C:/qa/builtin/MiniLoaderAll.bin';
       case 'imager_emmc_prepare':

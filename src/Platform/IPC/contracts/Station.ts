@@ -1,5 +1,5 @@
 import type { IpcCommandSpec } from '../Types';
-import type { Ch347Device, SerialIdentity } from '../Commands';
+import type { Ch347Device, HardwareMonitorChannel, SerialIdentity } from '../Commands';
 
 export interface StationRecipe {
   name: string;
@@ -17,6 +17,7 @@ export interface DebugBoard {
   name: string;
   serial: SerialIdentity | null;
   power: StationPowerBinding | null;
+  agentPowerReadOnly?: boolean;
 }
 export interface BoardTarget {
   product: string;
@@ -32,12 +33,20 @@ export interface StationPort {
   enabled: boolean;
   agentFlash: boolean;
   agentBind: boolean;
+  agentSerial: boolean;
 }
 export interface StationPowerBinding {
   controllerId: string;
   gpio: number;
   activeHigh: boolean;
   agentControl: boolean;
+}
+export interface StationPowerSample {
+  board: string;
+  controllerId: string;
+  gpio: number;
+  sample: HardwareMonitorChannel | null;
+  error: string | null;
 }
 export interface StationCandidate {
   key: string;
@@ -144,7 +153,24 @@ export interface StationActivity {
 }
 export type StationClearScope = 'history' | 'ports' | 'all';
 
+export type UiTestRequest = {
+  id: number;
+  cmd: 'ready' | 'state' | 'open_mcp' | 'start_mcp' | 'stop_mcp' | 'credentials' | 'request_preauthorization';
+};
+export interface UiTestView {
+  page: 'home' | 'mcp';
+  ready: boolean;
+  busy: boolean;
+  error: string | null;
+  endpoint: string | null;
+  lan: boolean;
+  ports: { port: string; product: string; physical: string; enabled: boolean; authorized: boolean; busy: boolean }[];
+  task_status: string | null;
+}
 export interface StationCommands {
+  // Registered only in the isolated Windows UI test host.
+  ui_test_next: IpcCommandSpec<undefined, UiTestRequest | null>;
+  ui_test_report: IpcCommandSpec<{ id: number; view: UiTestView }, void>;
   station_clear_user_data: IpcCommandSpec<{ scope: StationClearScope }, void>;
   station_set_history_cleanup: IpcCommandSpec<{ days: number | null }, void>;
   station_run_due_history_cleanup: IpcCommandSpec<Record<string, never>, number | null>;
@@ -166,6 +192,7 @@ export interface StationCommands {
         enabled: boolean;
         agentFlash: boolean;
         agentBind: boolean;
+        agentSerial: boolean;
         additionalRecipes?: string[];
         createOnly?: boolean;
       };
@@ -178,7 +205,15 @@ export interface StationCommands {
   station_bind_serial: IpcCommandSpec<{ name: string; physical: string; target: BoardTarget; expected: SerialIdentity | null; serial: SerialIdentity | null }, void>;
   station_set_power_control: IpcCommandSpec<{ enabled: boolean }, void>;
   station_power_controllers: IpcCommandSpec<undefined, Ch347Device[]>;
-  station_bind_power: IpcCommandSpec<{ name: string; physical: string; target: BoardTarget; expected: StationPowerBinding | null; binding: StationPowerBinding | null }, void>;
+  station_power_samples: IpcCommandSpec<undefined, StationPowerSample[]>;
+  station_bind_power: IpcCommandSpec<{
+    name: string;
+    physical: string;
+    target: BoardTarget;
+    expected: StationPowerBinding | null;
+    binding: StationPowerBinding | null;
+    readOnly: { expected: boolean; enabled: boolean };
+  }, void>;
   station_power: IpcCommandSpec<{ name: string; target: BoardTarget; expected: StationPowerBinding; action: 'on' | 'off' }, void>;
   station_forget: IpcCommandSpec<{ name: string }, void>;
   station_jobs: IpcCommandSpec<{ filter: StationFilter }, StationJob[]>;

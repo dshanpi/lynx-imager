@@ -959,9 +959,10 @@ fn write_gpio(handle: &DeviceHandle<Context>, enable: u8, dir_out: u8, data_out:
     validate_gpio_reply(&reply[..read], enable, dir_out, data_out)
 }
 
-pub(crate) fn write_bound_relay(
-    state: &Ch347State, index: u32, controller: &str, mask: u8, high: bool,
-) -> Result<(), String> {
+fn with_bound_controller<T>(
+    state: &Ch347State, index: u32, controller: &str,
+    operation: impl FnOnce(&DeviceHandle<Context>) -> Result<T, String>,
+) -> Result<T, String> {
     let _guard = state.io_lock.lock().map_err(|_| "CH347_IO_LOCK")?;
     let device = device_at(index)?;
     let interface = interface_number(&device)?;
@@ -973,12 +974,32 @@ pub(crate) fn write_bound_relay(
     }
     let _ = handle.set_auto_detach_kernel_driver(true);
     handle.claim_interface(interface).map_err(|e| usb_error("claim interface", e))?;
-    let (enable, dir, data) = super::relay_output(mask, high);
-    let result = write_gpio(&handle, enable, dir, data);
+    let result = operation(&handle);
     let release = handle
         .release_interface(interface)
         .map_err(|error| usb_error("release", error));
-    result.and(release)
+    result.and_then(|value| release.map(|_| value))
+}
+
+pub(crate) fn read_bound_power(
+    state: &Ch347State, index: u32, controller: &str, gpios: &[u8],
+) -> Result<Vec<crate::hardware_monitor::ChannelSnapshot>, String> {
+    with_bound_controller(state, index, controller, |handle| {
+        configure_i2c(handle, i2c_speed_mode(100))?;
+        crate::hardware_monitor::read_power_channels(gpios, |address, register| {
+            i2c_transaction(handle, &[address << 1, register], 2)?
+                .try_into().map_err(|_| "INA226_SHORT_READ".to_owned())
+        })
+    })
+}
+
+pub(crate) fn write_bound_relay(
+    state: &Ch347State, index: u32, controller: &str, mask: u8, high: bool,
+) -> Result<(), String> {
+    with_bound_controller(state, index, controller, |handle| {
+        let (enable, dir, data) = super::relay_output(mask, high);
+        write_gpio(handle, enable, dir, data)
+    })
 }
 
 #[cfg(test)]

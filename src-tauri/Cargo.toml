@@ -9,6 +9,18 @@ edition = "2021"
 name = "lynx_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Dedicated, non-installable Windows UI harness. Never part of default builds.
+a1-ui-test = []
+# Separately built Windows harness. Never enables general RockUSB writes.
+a1-ram-maintenance = ["a1-ui-test"]
+# R5 only. Never enabled by the desktop or the original R4 maintenance build.
+a1-remembered-upgrades = ["a1-ram-maintenance", "windows/Win32_Security_Cryptography"]
+# R6 uses R5's exact consent, lock and recovery formats.
+a1-early-consent = ["a1-remembered-upgrades"]
+# Separate R6 package for the CH344 A channel. No runtime port override.
+a1-com117 = ["a1-early-consent"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 libefex-sys = { path = "libs/libefex/rust/libefex-sys" }
@@ -109,6 +121,7 @@ windows = { version = "0.62", features = [
     "Win32_System_JobObjects",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",
+    "Win32_Storage_FileSystem",
     "Win32_System_Threading",
     "Win32_System_SystemInformation",
 ] }

@@ -1,4 +1,5 @@
 pub mod commands;
+pub(crate) mod console;
 
 use serialport::SerialPort;
 use std::collections::{HashMap, VecDeque};
@@ -262,6 +263,23 @@ pub struct SerialPortConfiguration {
     pub flow_control: String,
 }
 
+/// The interactive console uses a memory-only buffer. Existing capture workflows
+/// keep their durable recording and event delivery without sharing either.
+#[derive(Clone)]
+pub(crate) enum SerialSink {
+    Capture(Arc<SerialCapture>),
+    Console(Arc<Mutex<console::Stream>>),
+}
+
+impl SerialSink {
+    fn capture(&self) -> Result<&Arc<SerialCapture>, String> {
+        match self {
+            Self::Capture(capture) => Ok(capture),
+            Self::Console(_) => Err("SERIAL_CONSOLE_OWNED · 请在串口管理中操作".into()),
+        }
+    }
+}
+
 pub struct SerialPortHandle {
     /// Dedicated writer handle. The reader owns a cloned OS handle so a
     /// blocking CDC-ACM read can never delay interactive TX.
@@ -272,7 +290,7 @@ pub struct SerialPortHandle {
     pub disconnected: Arc<AtomicBool>,
     /// REST 读缓冲（由读线程填充，HTTP `serial_read_core` drain）。
     pub read_buffer: ReadBuffer,
-    pub capture: Arc<SerialCapture>,
+    pub(crate) sink: SerialSink,
     /// Application handle retained so non-IPC writers/closers use the same
     /// backend audit path as direct UI commands.
     pub audit_app: Option<AppHandle>,
@@ -336,7 +354,7 @@ pub struct SerialReadDelivery {
     pub read_buffer: ReadBuffer,
     pub app_handle: AppHandle,
     pub audit_context: Option<SerialAuditContext>,
-    pub capture: Arc<SerialCapture>,
+    pub(crate) sink: SerialSink,
 }
 
 /// Spawn a read thread that continuously reads from the serial port
@@ -353,7 +371,7 @@ pub fn spawn_read_thread(
             read_buffer,
             app_handle,
             audit_context,
-            capture,
+            sink,
         } = delivery;
         let mut buf = vec![0u8; 4096];
         let mut pending = Vec::with_capacity(SERIAL_EVENT_BATCH_CAP);
@@ -366,6 +384,9 @@ pub fn spawn_read_thread(
             if pending.is_empty() {
                 return;
             }
+            let SerialSink::Capture(capture) = &sink else {
+                return;
+            };
             let data = std::mem::take(pending);
             let (start_offset, end_offset) = capture.append(&data);
             if let Err(error) = app_handle.emit(
@@ -409,6 +430,15 @@ pub fn spawn_read_thread(
             let result = reader.read(&mut buf);
             match result {
                 Ok(n) if n > 0 => {
+                    if let SerialSink::Console(stream) = &sink {
+                        if let Ok(mut log) = stream.lock() {
+                            log.receive(&buf[..n]);
+                        } else {
+                            disconnected.store(true, Ordering::Release);
+                            break;
+                        }
+                        continue;
+                    }
                     if batch_started.is_none() {
                         batch_started = Some(Instant::now());
                     }
@@ -447,6 +477,9 @@ pub fn spawn_read_thread(
                         );
                     }
                     // Port error, emit empty event as disconnect signal
+                    let SerialSink::Capture(capture) = &sink else {
+                        break;
+                    };
                     let end_offset = capture
                         .status(&port_name, false)
                         .map(|status| status.next_offset)
