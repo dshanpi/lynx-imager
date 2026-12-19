@@ -36,6 +36,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         crate::station::batch::station_batch_reduce,
         crate::station::batch::station_batch_stop,
         crate::station::mcp::station_mcp,
+        crate::station::mcp::station_mcp_reset_token,
         crate::station::mcp::station_mcp_startup,
         crate::station::mcp::station_mcp_lan,
         crate::open_devtools,

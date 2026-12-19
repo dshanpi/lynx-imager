@@ -275,7 +275,7 @@ export const Settings: React.FC<SettingsProps> = ({
       if (restore) {
         const hardware = await invokeCommand('hardware_safety_status');
         if (hardware.busy) throw new Error(t('settings.maintenance.busy'));
-        await invokeCommand('station_mcp_startup', { port: null });
+        await invokeCommand('station_mcp_startup', { port: null, resetPort: true });
         await invokeCommand('station_mcp_lan', { enabled: false });
         await invokeCommand('station_set_power_control', { enabled: false });
         await invokeCommand('station_set_history_cleanup', { days: null });

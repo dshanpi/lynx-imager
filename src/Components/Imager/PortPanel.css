@@ -62,14 +62,27 @@
   justify-items: center;
   gap: 3px;
   min-width: 0;
+  max-width: 100%;
 }
-.port-current-value {
+.port-meter-summary {
+  display: grid;
+  justify-items: center;
   color: var(--color-muted);
   font: 500 12px/1.4 var(--font-ui);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.port-voltage-value { color: var(--color-text); font-weight: 620; }
 .port-current-value[data-valid='true'] { color: var(--color-connected); font-weight: 620; }
+@container (min-width: 940px) {
+  .port-board-power { justify-items: start; }
+  .port-meter-summary {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+    column-gap: 8px;
+  }
+}
 .port-meter-values, .port-meter-note {
   margin: 0;
   padding: 10px;

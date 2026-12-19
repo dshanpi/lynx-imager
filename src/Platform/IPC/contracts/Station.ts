@@ -110,6 +110,7 @@ export interface StationSnapshot {
   endpoint: string | null;
   token: string | null;
   mcpStartupPort: number | null;
+  mcpManualPort: number | null;
   mcpStartupError: string | null;
   historyCleanupDays: number | null;
   lanEnabled: boolean;
@@ -226,6 +227,7 @@ export interface StationCommands {
   station_batch_reduce: IpcCommandSpec<{ slots: number; expectedSlots: number }, void>;
   station_batch_stop: IpcCommandSpec<Record<string, never>, void>;
   station_mcp: IpcCommandSpec<{ enable: boolean; port: number }, void>;
-  station_mcp_startup: IpcCommandSpec<{ port: number | null }, void>;
+  station_mcp_reset_token: IpcCommandSpec<undefined, void>;
+  station_mcp_startup: IpcCommandSpec<{ port: number | null; resetPort?: boolean }, void>;
   station_mcp_lan: IpcCommandSpec<{ enabled: boolean }, void>;
 }

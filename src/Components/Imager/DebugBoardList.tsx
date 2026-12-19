@@ -121,10 +121,13 @@ export function DebugBoardList({ name, port, boards, busy, powerEnabled, meter, 
                   reading={reading} enableMeter={() => meter.setEnabled(true)}
                   data={data} busy={busy || !powerEnabled} run={run} sendingPower={sendingPower} onPower={onPower} onClose={close} />}
               </PortBindingPopover>
-              {reading && <small className="port-current-value" data-valid={!!reading.voltage}
-                title={reading.error || (reading.voltage ? reading.voltage + ' · ' + reading.power : undefined)}>
-                {reading.label}
-              </small>}
+              {reading && (
+                <small className="port-meter-summary" title={reading.error || (reading.voltage
+                  ? `母线电压 ${reading.voltage} · 电流 ${reading.label} · 功率 ${reading.power}` : undefined)}>
+                  {reading.voltage && <span className="port-voltage-value">{reading.voltage}</span>}
+                  <span className="port-current-value" data-valid={!!reading.voltage}>{reading.label}</span>
+                </small>
+              )}
             </div>
           </div>
         );

@@ -27,6 +27,9 @@ use std::{
 };
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
+use tower::ServiceExt;
+
+mod credentials;
 
 #[derive(Clone)]
 struct FlashMcp {
@@ -588,11 +591,27 @@ impl ServerHandler for FlashMcp {
 }
 struct Listener {
     address: SocketAddr,
+    network: Option<LanNetwork>,
+    sessions: CancellationToken,
+    routes: tokio::sync::watch::Sender<Router>,
     cancel: CancellationToken,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl Listener {
+    fn rotate(&mut self, app: &AppHandle, token: &str) {
+        let (address, lan) = (self.address, self.network);
+        self.replace_routes(|sessions| mcp_routes(app, address, token, lan, sessions));
+    }
+
+    fn replace_routes(&mut self, build: impl FnOnce(&CancellationToken) -> Router) {
+        let sessions = self.cancel.child_token();
+        let next = build(&sessions);
+        self.sessions.cancel();
+        let _ = self.routes.send_replace(next);
+        self.sessions = sessions;
+    }
+
     async fn stop(mut self) {
         self.cancel.cancel();
         if tokio::time::timeout(Duration::from_secs(2), &mut self.task)
@@ -700,12 +719,58 @@ fn serve(
     lan: Option<LanNetwork>,
 ) -> Result<Listener, String> {
     let address = listener.local_addr().map_err(err)?;
+    Ok(spawn_listener(listener, address, lan, |sessions| {
+        mcp_routes(app, address, token, lan, sessions)
+    }))
+}
+
+fn spawn_listener(
+    listener: TcpListener,
+    address: SocketAddr,
+    lan: Option<LanNetwork>,
+    build: impl FnOnce(&CancellationToken) -> Router,
+) -> Listener {
     let cancel = CancellationToken::new();
+    let sessions = cancel.child_token();
+    let current = build(&sessions);
+    let (routes, incoming) = tokio::sync::watch::channel(current);
+    // Resolve the current session manager on each request, including keep-alive
+    // connections. Rotation keeps the same listening socket and drops old SSEs.
+    let router = Router::new().fallback(move |req: Request| {
+        let active = incoming.borrow().clone();
+        active.oneshot(req)
+    });
+    let shutdown = cancel.clone();
+    let task = tokio::spawn(async move {
+        if let Err(e) = axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown.cancelled_owned())
+        .await
+        {
+            log::error!("flash MCP listener {address}: {e}");
+        }
+    });
+    Listener {
+        address,
+        network: lan,
+        sessions,
+        routes,
+        cancel,
+        task,
+    }
+}
+
+fn mcp_routes(
+    app: &AppHandle,
+    address: SocketAddr,
+    token: &str,
+    lan: Option<LanNetwork>,
+    cancel: &CancellationToken,
+) -> Router {
     let ctx = app.clone();
     let lifetime = cancel.clone();
-    let request_lifetime = cancel.clone();
-    let shutdown = cancel.clone();
-    let bearer = format!("Bearer {token}");
     let origins = match lan {
         Some(_) => vec![format!("http://{address}")],
         None => vec![
@@ -731,8 +796,17 @@ fn serve(
             .with_allowed_hosts(allowed_hosts)
             .with_allowed_origins(origins),
     );
-    let router = Router::new()
-        .nest_service("/mcp", service)
+    authenticated(Router::new().nest_service("/mcp", service), token, lan, cancel.clone())
+}
+
+fn authenticated(
+    router: Router,
+    token: &str,
+    lan: Option<LanNetwork>,
+    request_lifetime: CancellationToken,
+) -> Router {
+    let bearer = format!("Bearer {token}");
+    router
         .layer(middleware::from_fn(move |req: Request, next: Next| {
             let stopped = request_lifetime.is_cancelled();
             let outside_lan = lan.is_some_and(|network| {
@@ -755,23 +829,7 @@ fn serve(
                     Ok(next.run(req).await)
                 }
             }
-        }));
-    let task = tokio::spawn(async move {
-        if let Err(e) = axum::serve(
-            listener,
-            router.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .with_graceful_shutdown(shutdown.cancelled_owned())
-        .await
-        {
-            log::error!("flash MCP listener {address}: {e}");
-        }
-    });
-    Ok(Listener {
-        address,
-        cancel,
-        task,
-    })
+        }))
 }
 
 fn listener_tools(_app: &AppHandle) -> ToolRouter<FlashMcp> {
@@ -812,15 +870,38 @@ async fn start_lan(app: &AppHandle, port: u16, token: &str) -> Result<Listener, 
     serve(app, listener, token, Some(network))
 }
 
-#[tauri::command]
-pub async fn station_mcp_startup(app: AppHandle, port: Option<NonZeroU16>) -> Result<(), String> {
-    let _control = state(&app).1.lock().await;
-    let mut s = lock(&app)?;
+// Keep the legacy startup field as the only opt-in to automatic listening.
+// A manual port is just a preference and must never start a server on its own.
+fn save_port(s: &mut Inner, port: Option<NonZeroU16>, auto: bool) -> Result<(), String> {
+    let (startup, manual) = if auto { (port, None) } else { (None, port) };
+    if (s.config.mcp_startup_port, s.config.mcp_manual_port) == (startup, manual) {
+        return Ok(());
+    }
     let mut config = s.config.clone();
-    config.mcp_startup_port = port;
-    s.save(config)?;
+    config.mcp_startup_port = startup;
+    config.mcp_manual_port = manual;
+    s.save(config)
+}
+
+fn set_startup(s: &mut Inner, port: Option<NonZeroU16>, reset_port: bool) -> Result<(), String> {
+    if reset_port {
+        save_port(s, None, false)?;
+    } else {
+        let preferred = port.or(s.config.mcp_startup_port).or(s.config.mcp_manual_port);
+        save_port(s, preferred, port.is_some())?;
+    }
     s.mcp_startup_error = None;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn station_mcp_startup(
+    app: AppHandle,
+    port: Option<NonZeroU16>,
+    reset_port: Option<bool>,
+) -> Result<(), String> {
+    let _control = state(&app).1.lock().await;
+    set_startup(&mut *lock(&app)?, port, reset_port.unwrap_or(false))
 }
 
 pub(crate) fn restore_on_startup(app: &AppHandle) -> Result<(), String> {
@@ -871,6 +952,15 @@ pub async fn station_mcp(app: AppHandle, enable: bool, port: u16) -> Result<(), 
     Ok(())
 }
 
+async fn bind_local(port: u16) -> Result<TcpListener, String> {
+    if port == 0 && !cfg!(all(windows, feature = "a1-ui-test")) {
+        return Err("请输入 1 到 65535 之间的监听端口".into());
+    }
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+        .await
+        .map_err(|e| format!("无法监听本机端口 {port}：{e}"))
+}
+
 async fn start_server(app: &AppHandle, port: u16) -> Result<(), String> {
     let lan_enabled = {
         let s = lock(app)?;
@@ -879,20 +969,15 @@ async fn start_server(app: &AppHandle, port: u16) -> Result<(), String> {
         }
         s.config.mcp_lan_enabled
     };
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-        .await
-        .map_err(|e| format!("无法监听本机端口 {port}：{e}"))?;
-    let port = listener.local_addr().map_err(err)?.port();
-    {
+    let listener = bind_local(port).await?;
+    let token = credentials::load(false).await?;
+    // Never remember an occupied port or an ephemeral UI-test port.
+    if let Some(requested) = NonZeroU16::new(port) {
         let mut s = lock(app)?;
-        if s.config.mcp_startup_port.is_some() && s.config.mcp_startup_port != NonZeroU16::new(port)
-        {
-            let mut config = s.config.clone();
-            config.mcp_startup_port = NonZeroU16::new(port);
-            s.save(config)?;
-        }
+        let auto = s.config.mcp_startup_port.is_some();
+        save_port(&mut s, Some(requested), auto)?;
     }
-    let token = hex::encode(rand::random::<[u8; 32]>());
+    let port = listener.local_addr().map_err(err)?.port();
     let local = serve(app, listener, &token, None)?;
     let (lan, lan_error) = if lan_enabled {
         match start_lan(app, port, &token).await {
@@ -913,6 +998,29 @@ async fn start_server(app: &AppHandle, port: u16) -> Result<(), String> {
     });
     drop(s);
     activity_changed(app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn station_mcp_reset_token(app: AppHandle) -> Result<(), String> {
+    let _control = state(&app).1.lock().await;
+    // Persist first. A locked or unavailable keyring must leave the live
+    // credentials, sessions, and serial sharing grants untouched.
+    let token = credentials::load(true).await?;
+    let mut s = lock(&app)?;
+    if let Some(server) = s.server.as_mut() {
+        server.serial_access.cancel();
+        server.local.rotate(&app, &token);
+        if let Some(lan) = &mut server.lan {
+            lan.rotate(&app, &token);
+        }
+        server.serial_access = server.local.cancel.child_token();
+        server.token = token;
+    }
+    s.last_client = None;
+    s.last_rejection = None;
+    drop(s);
+    activity_changed(&app);
     Ok(())
 }
 
@@ -1097,6 +1205,139 @@ mod tests {
     }
 
     #[test]
+    fn manual_port_survives_reopen_and_toggling_startup_until_defaults_are_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("imager-station.sqlite");
+        let first = NonZeroU16::new(18766);
+        let second = NonZeroU16::new(19876);
+        {
+            let station = Station::open(&path).unwrap();
+            let mut s = station.0.lock().unwrap();
+            assert!(s.config.mcp_manual_port.is_none());
+            save_port(&mut s, first, false).unwrap();
+        }
+        {
+            let station = Station::open(&path).unwrap();
+            let mut s = station.0.lock().unwrap();
+            assert_eq!(s.config.mcp_manual_port, first);
+            assert!(s.config.mcp_startup_port.is_none());
+            assert!(s.server.is_none());
+            set_startup(&mut s, first, false).unwrap();
+            assert!(s.config.mcp_manual_port.is_none());
+            assert_eq!(s.config.mcp_startup_port, first);
+            save_port(&mut s, second, true).unwrap();
+            assert_eq!(s.config.mcp_startup_port, second);
+            set_startup(&mut s, None, false).unwrap();
+        }
+        {
+            let station = Station::open(&path).unwrap();
+            let mut s = station.0.lock().unwrap();
+            assert!(s.config.mcp_startup_port.is_none());
+            assert_eq!(s.config.mcp_manual_port, second);
+            set_startup(&mut s, None, true).unwrap();
+        }
+        let station = Station::open(&path).unwrap();
+        let s = station.0.lock().unwrap();
+        assert!(s.config.mcp_manual_port.is_none() && s.config.mcp_startup_port.is_none());
+    }
+
+    #[test]
+    fn lan_authentication_requires_both_the_current_token_and_a_local_peer() {
+        tauri::async_runtime::block_on(async {
+            let network = LanNetwork {
+                ip: Ipv4Addr::new(192, 168, 50, 96),
+                netmask: Ipv4Addr::new(255, 255, 255, 0),
+            };
+            let router = authenticated(
+                Router::new().route("/mcp", axum::routing::post(|| async { "ok" })),
+                "current",
+                Some(network),
+                CancellationToken::new(),
+            );
+            for (peer, key, expected) in [
+                (Some("192.168.50.8:1919"), "current", StatusCode::OK),
+                (Some("192.168.50.8:1919"), "old", StatusCode::UNAUTHORIZED),
+                (Some("192.168.51.8:1919"), "current", StatusCode::FORBIDDEN),
+                (None, "current", StatusCode::FORBIDDEN),
+            ] {
+                let mut request = Request::builder()
+                    .method("POST")
+                    .uri("/mcp")
+                    .header(AUTHORIZATION, format!("Bearer {key}"))
+                    .body(axum::body::Body::empty())
+                    .unwrap();
+                if let Some(peer) = peer {
+                    request.extensions_mut().insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+                }
+                assert_eq!(router.clone().oneshot(request).await.unwrap().status(), expected);
+            }
+        });
+    }
+
+    #[test]
+    fn rotating_token_revokes_sessions_and_keep_alive_without_rebinding() {
+        tauri::async_runtime::block_on(async {
+            let router = |key: &str, sessions: &CancellationToken| {
+                authenticated(
+                    Router::new().route("/mcp", axum::routing::post(|| async { "ok" })),
+                    key,
+                    None,
+                    sessions.clone(),
+                )
+            };
+            let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let addr = socket.local_addr().unwrap();
+            let mut listener = spawn_listener(socket, addr, None, |c| router("old", c));
+            let client = reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(5))
+                .build()
+                .unwrap();
+            let post = |key: &'static str| {
+                let request = client.post(format!("http://{addr}/mcp")).bearer_auth(key);
+                async move {
+                    let response = request.send().await.unwrap();
+                    let status = response.status();
+                    response.bytes().await.unwrap();
+                    status
+                }
+            };
+            assert_eq!(post("old").await, StatusCode::OK);
+            let stale = listener.routes.borrow().clone();
+            let session = listener.sessions.child_token();
+            listener.replace_routes(|c| router("new", c));
+            assert!(session.is_cancelled());
+            let request = Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header(AUTHORIZATION, "Bearer old")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(
+                stale.oneshot(request).await.unwrap().status(),
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+            assert_eq!(post("old").await, StatusCode::UNAUTHORIZED);
+            assert_eq!(post("new").await, StatusCode::OK);
+            listener.stop().await;
+        });
+    }
+
+    #[test]
+    fn occupied_port_is_rejected_without_selecting_another_port() {
+        tauri::async_runtime::block_on(async {
+            let occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let port = occupied.local_addr().unwrap().port();
+            assert!(bind_local(port).await.unwrap_err().contains(&port.to_string()));
+            drop(occupied);
+            let listener = bind_local(port).await.unwrap();
+            assert_eq!(listener.local_addr().unwrap().port(), port);
+            #[cfg(not(all(windows, feature = "a1-ui-test")))]
+            assert!(bind_local(0).await.is_err());
+        });
+    }
+
+    #[test]
     fn old_settings_keep_mcp_options_off_and_saved_options_survive_reopening() {
         let legacy: Config = serde_json::from_str(r#"{"recipes":{},"ports":{}}"#).unwrap();
         assert!(!legacy.mcp_lan_enabled);
@@ -1116,9 +1357,13 @@ mod tests {
             .unwrap();
         drop(station);
         let reopened = Station::open(&path).unwrap();
-        let settings = reopened.0.lock().unwrap();
+        let mut settings = reopened.0.lock().unwrap();
         assert!(settings.config.mcp_lan_enabled);
         assert_eq!(settings.config.mcp_startup_port, NonZeroU16::new(18766));
         assert!(settings.server.is_none());
+        set_startup(&mut settings, None, false).unwrap();
+        assert_eq!(settings.config.mcp_manual_port, NonZeroU16::new(18766));
+        assert!(settings.config.mcp_startup_port.is_none());
+        assert!(settings.config.mcp_lan_enabled);
     }
 }

@@ -14,10 +14,13 @@ const qa = (window.pageFixture = {
   failSettings: false,
   stationEndpoint: null,
   mcpStartupPort: JSON.parse(sessionStorage.qaMcpStartupPort ?? 'null'),
+  mcpManualPort: JSON.parse(sessionStorage.qaMcpManualPort ?? 'null'),
   cleanupDays: JSON.parse(sessionStorage.qaCleanupDays ?? 'null'),
   cleanupSince: Number(sessionStorage.qaCleanupSince),
   historyClearedAt: Number(sessionStorage.qaHistoryClearedAt) || null,
   stationToken: null,
+  mockToken: () => sessionStorage.qaMcpGeneration
+    ? 'qa-rotated-' + sessionStorage.qaMcpGeneration : 'qa-test-token-18766',
   stationLanEnabled: sessionStorage.qaMcpLanEnabled === 'true',
   stationLanEndpoint: null,
   stationRecipes: {},
@@ -93,7 +96,8 @@ mockIPC(
           busy: qa.stationBusy, lastProduct: qa.lastProduct ?? '', batch: qa.stationBatch, batchCapacity: qa.batchCapacity,
           endpoint: qa.stationEndpoint, token: qa.stationToken, lanEnabled: qa.stationLanEnabled,
           powerControlEnabled: qa.powerControlEnabled ?? false, deviceFlashGrants: qa.deviceFlashGrants,
-          mcpStartupPort: qa.mcpStartupPort, mcpStartupError: null, historyCleanupDays: qa.cleanupDays,
+          mcpStartupPort: qa.mcpStartupPort, mcpManualPort: qa.mcpManualPort,
+          mcpStartupError: null, historyCleanupDays: qa.cleanupDays,
           lanEndpoint: qa.stationLanEndpoint, lanError: null };
         if (qa.holdNextSnapshot) {
           qa.holdNextSnapshot = false;
@@ -247,12 +251,28 @@ mockIPC(
         return { endpoint: qa.stationEndpoint, authorizedPorts: qa.grants ?? 0,
           lastClient: qa.client ?? null, lastRejection: qa.rejection ?? null, jobs: qa.agentJobs };
       case 'station_mcp':
+        if (args.enable && args.port) {
+          if (qa.mcpStartupPort === null) {
+            qa.mcpManualPort = args.port;
+            sessionStorage.qaMcpManualPort = JSON.stringify(args.port);
+          } else {
+            qa.mcpStartupPort = args.port;
+            sessionStorage.qaMcpStartupPort = JSON.stringify(args.port);
+          }
+        }
         qa.stationEndpoint = args.enable ? 'http://127.0.0.1:' + args.port + '/mcp' : null;
-        qa.stationToken = args.enable ? 'qa-test-token-' + args.port : null;
+        qa.stationToken = args.enable ? qa.mockToken() : null;
         qa.stationLanEndpoint = qa.stationLanEnabled && args.enable
           ? 'http://192.168.50.10:' + args.port + '/mcp' : null;
         return;
+      case 'station_mcp_reset_token':
+        if (qa.tokenResetError) throw Error(qa.tokenResetError);
+        sessionStorage.qaMcpGeneration = String(Number(sessionStorage.qaMcpGeneration ?? 0) + 1);
+        if (qa.stationEndpoint) qa.stationToken = qa.mockToken();
+        return;
       case 'station_mcp_startup':
+        qa.mcpManualPort = args.resetPort || args.port !== null ? null : qa.mcpStartupPort ?? qa.mcpManualPort;
+        sessionStorage.qaMcpManualPort = JSON.stringify(qa.mcpManualPort);
         qa.mcpStartupPort = args.port;
         sessionStorage.qaMcpStartupPort = JSON.stringify(args.port);
         return;

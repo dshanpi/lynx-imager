@@ -122,6 +122,8 @@ struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mcp_startup_port: Option<std::num::NonZeroU16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    mcp_manual_port: Option<std::num::NonZeroU16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     history_cleanup: Option<maintenance::HistoryCleanup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_history_cleanup_ms: Option<i64>,
@@ -346,6 +348,7 @@ pub fn station_state(app: AppHandle) -> Result<Value, String> {
             "token":s.server.as_ref().filter(|_| !cfg!(all(windows, feature = "a1-ui-test"))).map(|server| &server.token),
             "deviceFlashGrants":s.config.device_flash_grants,"powerControlEnabled":s.config.power_control_enabled,
             "mcpStartupPort":s.config.mcp_startup_port,
+            "mcpManualPort":s.config.mcp_manual_port,
             "mcpStartupError":s.mcp_startup_error,
             "historyCleanupDays":s.config.history_cleanup.map(|schedule| schedule.days),
             "lanEnabled":s.config.mcp_lan_enabled,

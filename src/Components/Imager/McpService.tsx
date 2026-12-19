@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { LynxIcon } from '../../CoreUI';
 import { CopyFeedbackButton } from '../../CoreUI/CopyFeedbackButton';
 import { invokeCommand } from '../../Platform/IPC';
@@ -31,14 +31,31 @@ function AgentConnection({
   lanEndpoint,
   token,
   waiting,
+  busy,
+  run,
 }: {
   endpoint: string | null;
   lanEndpoint: string | null;
   token: string | null;
   waiting: string;
+  busy: boolean;
+  run: ServiceProps['run'];
 }) {
   const [copyError, setCopyError] = useState('');
+  const [resetCount, setResetCount] = useState(0);
+  const [resetDone, setResetDone] = useState(false);
+  const resetDialog = useRef<HTMLDialogElement>(null);
   const address = lanEndpoint ?? endpoint;
+  function resetToken() {
+    resetDialog.current?.close();
+    setResetDone(false);
+    void run(async () => {
+      await invokeCommand('station_mcp_reset_token');
+      setCopyError('');
+      setResetCount((count) => count + 1);
+      setResetDone(true);
+    });
+  }
   function copy(value: string) {
     setCopyError('');
     return copyVerifiedText(Promise.resolve(value));
@@ -82,30 +99,58 @@ function AgentConnection({
         </>
       )}
       <label htmlFor="mcp-token">Bearer 令牌</label>
-      <McpTokenField id="mcp-token" token={token} placeholder={endpoint ? '令牌不可用' : waiting}>
+      <McpTokenField key={resetCount} id="mcp-token" token={token} placeholder={endpoint ? '令牌不可用' : waiting}>
         <CopyFeedbackButton
           iconOnly
           label="复制令牌"
           announcement="已复制令牌"
-          disabled={!token}
+          disabled={busy || !token}
           onCopy={() => copy(token ?? '')}
           onError={showCopyError}
         />
       </McpTokenField>
-      <CopyFeedbackButton
-        key={address}
-        className="mcp-copy-connection"
-        label="复制地址和令牌"
-        announcement="已复制地址和令牌"
-        disabled={!address || !token}
-        onCopy={() => copy(mcpConnectionText(address ?? '', token ?? ''))}
-        onError={showCopyError}
-      />
+      <div className="mcp-connection-actions">
+        <CopyFeedbackButton
+          key={address + '-' + resetCount}
+          className="mcp-copy-connection"
+          label="复制地址和令牌"
+          announcement="已复制地址和令牌"
+          disabled={busy || !address || !token}
+          onCopy={() => copy(mcpConnectionText(address ?? '', token ?? ''))}
+          onError={showCopyError}
+        />
+        {!uiTesting && (
+          <button type="button" disabled={busy} aria-haspopup="dialog" onClick={() => resetDialog.current?.showModal()}>
+            <LynxIcon name="refresh" size={16} />
+            重置令牌
+          </button>
+        )}
+      </div>
+      {!uiTesting && (
+        <dialog ref={resetDialog} className="saved-platform-dialog mcp-reset-dialog"
+          aria-labelledby="mcp-reset-title" aria-describedby="mcp-reset-description"
+          onKeyDown={(event) => event.stopPropagation()}>
+          <h2 id="mcp-reset-title">重置 MCP 令牌？</h2>
+          <p id="mcp-reset-description">
+            旧令牌将立即失效，所有 Agent 都需更新令牌后重新连接。已共享的串口需重新授权。
+          </p>
+          <footer>
+            <button type="button" onClick={() => resetDialog.current?.close()}>取消</button>
+            <button type="button" className="mcp-confirm-reset" disabled={busy} onClick={resetToken}>确认重置</button>
+          </footer>
+        </dialog>
+      )}
+      {resetDone && !busy && (
+        <p className="mcp-reset-result" role="status">
+          {endpoint ? '令牌已重置，请更新 Agent 连接。' : '令牌已重置，启动服务后可复制。'}
+        </p>
+      )}
       <details className="mcp-help">
         <summary>Agent 调用说明</summary>
         <p>
           在客户端填写连接地址，并将请求头设为 <code>Authorization: Bearer &lt;令牌&gt;</code>。
         </p>
+        {!uiTesting && <p>令牌保存在系统凭据库，重启后可继续使用。如有泄露，请重置令牌。</p>}
         <p>
             用 <code>lynx_ports</code> 查配置，再用 <code>lynx_detect</code> 按 product 列出在线设备。
             选定一台后，把 product 和该设备的 target 交给 <code>lynx_flash</code>。用 <code>lynx_job</code> 查询进度。
@@ -155,7 +200,7 @@ export function McpService({
   const lanEnabled = pendingLan ?? data?.lanEnabled ?? false;
   const lanError = readError ? null : data?.lanError;
   const startupPort = data?.mcpStartupPort ?? null;
-  const portText = mcpPortText(endpoint, port ?? String(startupPort ?? defaultMcpPort));
+  const portText = mcpPortText(endpoint, port ?? String(startupPort ?? data?.mcpManualPort ?? defaultMcpPort));
   const portNumber = mcpPortNumber(portText);
   const state = readError
     ? '状态未知'
@@ -178,7 +223,6 @@ export function McpService({
   async function setServiceEnabled(enable: boolean) {
     if (portNumber === null) return;
     setPendingState(enable ? '正在启动…' : '正在停止…');
-    onPortChange(portText);
     try {
       await run(() => invokeCommand('station_mcp', { enable, port: uiTesting && enable ? 0 : portNumber }));
     } finally {
@@ -331,6 +375,8 @@ export function McpService({
           lanEndpoint={lanEndpoint}
           token={endpoint ? (data?.token ?? null) : null}
           waiting={waiting}
+          busy={busy || !!pendingState || pendingLan !== null || !data || !!readError}
+          run={run}
         />
         <ActivityFeed activity={activity} onHistory={onHistory} onPorts={onPorts} />
       </div>

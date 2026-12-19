@@ -107,9 +107,9 @@ export function PortPanel({
           </label>
           {data.powerControlEnabled && (
             <label className="ports-meter-toggle" title={meter.available
-              ? '每秒检测已绑定的通道，离开端口管理后停止'
+              ? '每秒读取已绑定通道的母线电压和电流，离开端口管理后停止'
               : '请先为已启用的板子绑定电源'}>
-              电流检测
+              电压电流检测
               <input type="checkbox" role="switch" className="mcp-switch"
                 checked={meter.active} disabled={!meter.available || pendingPowerControl !== null}
                 onChange={(e) => meter.setEnabled(e.target.checked)} />

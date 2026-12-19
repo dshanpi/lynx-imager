@@ -316,9 +316,30 @@
 .mcp-lan-error button {
   margin-top: 6px;
 }
-.studio-shell .mcp-service .mcp-copy-connection {
-  min-height: 34px;
+.mcp-connection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 12px;
+}
+.studio-shell .mcp-service .mcp-connection-actions button {
+  min-height: 34px;
+}
+.mcp-reset-dialog h2 {
+  font: 650 18px/1.4 var(--font-ui);
+}
+.mcp-reset-dialog p {
+  color: var(--color-muted);
+  line-height: 1.6;
+}
+.studio-shell .mcp-service .mcp-confirm-reset:enabled {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+.mcp-reset-result {
+  margin: 8px 0 0;
+  color: var(--color-brand);
+  font-size: 12px;
 }
 .studio-shell .mcp-service .mcp-credential button,
 .studio-shell .mcp-service .mcp-port-link {

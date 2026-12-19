@@ -121,7 +121,7 @@ export function PowerDetails({ reading, enable }: { reading: PowerReading; enabl
   if (!reading)
     return (
       <button type="button" onClick={enable}>
-        开启电流检测
+        开启电压电流检测
       </button>
     );
   if (!reading.voltage) return <p className="port-meter-note">{reading.error || reading.label}</p>;
